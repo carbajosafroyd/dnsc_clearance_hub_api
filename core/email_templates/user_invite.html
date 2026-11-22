@@ -1,0 +1,94 @@
+{% extends "email_templates/base.html" %}
+
+{% comment %}
+Context: link, group_name, username, temporary_password, expiry_days,
+invited_by (optional display name) + everything from email_brand().
+{% endcomment %}
+
+{% block title %}You're invited to the E-Clearance System - {{ brand_name }}{% endblock %}
+{% block preheader %}Activate your student account to access your clearance requirements and status.{% endblock %}
+{% block eyebrow %}E-Clearance System{% endblock %}
+{% block heading %}Student Clearance Account Invitation{% endblock %}
+
+{% block content %}
+<p style="margin:16px 0 0; font-size:15px; line-height:1.65; color:#475569;">
+    {% if invited_by %}<strong style="color:#0f172a;">{{ invited_by }}</strong> has invited you{% else %}You have been invited{% endif %}
+    to register your account on the <strong>E-Clearance System</strong> of <strong>{{ brand_name }}</strong>{% if institute_name %} ({{ institute_name }}){% endif %}.
+</p>
+
+<!-- Purpose Notice Box -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+    style="margin:16px 0 0; background-color:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px;">
+    <tr>
+        <td style="padding:14px 16px;">
+            <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#166534; margin-bottom:6px;">
+                Account Purpose
+            </div>
+            <div style="font-size:13px; line-height:1.6; color:#15803d;">
+                This account connects your student identity to track your institutional clearance checklist across signatories (Adviser, Librarian, Cashier, Program Chair, Dean), upload deficiency settlement proofs, and generate your verified <strong>Certificate of Clearance</strong> with authentic QR code verification.
+            </div>
+        </td>
+    </tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+    style="margin:20px 0 0; background-color:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">
+    <tr>
+        <td style="padding:16px 18px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                {% include "email_templates/partials/_row.html" with label="Platform" value="E-Clearance System" strong=True %}
+                {% include "email_templates/partials/_row.html" with label="Assigned role" value=group_name strong=True %}
+                {% if username %}
+                {% include "email_templates/partials/_row.html" with label="Username" value=username strong=True %}
+                {% endif %}
+                {% include "email_templates/partials/_row.html" with label="Email" value=email %}
+            </table>
+        </td>
+    </tr>
+</table>
+
+{% if temporary_password %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+    style="margin:16px 0 0; background-color:#ffffff; border:1px dashed #cbd5e1; border-radius:10px;">
+    <tr>
+        <td style="padding:18px; text-align:center;">
+            <div
+                style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#64748b;">
+                Temporary password
+            </div>
+            <div
+                style="margin:10px 0 0; font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace; font-size:24px; font-weight:700; letter-spacing:0.08em; color:#0f172a;">
+                {{ temporary_password }}
+            </div>
+            <div style="margin:10px 0 0; font-size:12px; line-height:1.6; color:#64748b;">
+                Use it for your first sign-in{% if username %} together with the username above{% endif %}.
+                You may also sign in directly using <strong>Google Sign-In</strong> once activated.
+            </div>
+        </td>
+    </tr>
+</table>
+{% endif %}
+
+{% include "email_templates/partials/_button.html" with url=link label="Activate your account" %}
+{% include "email_templates/partials/_fallback_link.html" with url=link %}
+
+<p style="margin:20px 0 0; font-size:13px; line-height:1.6; color:#64748b; text-align:center;">
+    This invitation expires in <strong style="color:#0f172a;">{{ expiry_days|default:3 }} days</strong>.
+    Your account isn't created until you activate it.
+</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;">
+    <tr>
+        <td
+            style="padding:12px 14px; background-color:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:13px; line-height:1.6; color:#78350f;">
+            <strong>Security Notice:</strong>
+            {% if temporary_password %}Keep this temporary password private. Anyone with this password could access your clearance records until you update it.
+            {% else %}Anyone with the activation link above could activate this account.{% endif %}
+        </td>
+    </tr>
+</table>
+{% endblock %}
+
+{% block footer_note %}
+This email was generated by the E-Clearance System. If you were not expecting this invitation, you can ignore this email.
+{% endblock %}
