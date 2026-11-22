@@ -134,6 +134,7 @@ INSTALLED_APPS = [
     "api.health",
     "api.change_password",
     "api.change_email",
+    "api.hub",
     # Third-party
     "rest_framework",
     "drf_spectacular",

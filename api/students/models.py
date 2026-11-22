@@ -11,6 +11,7 @@ class Student(ActorStampedModel):
         GRADUATED = "graduated", "GRADUATED"
         DROPPED = "dropped", "DROPPED"
         TO_BE_UPDATED = "to_be_updated", "TO BE UPDATED"
+        LOA = "loa", "LOA"
 
     s_studentID = models.CharField(
         max_length=10,

@@ -98,5 +98,7 @@ urlpatterns = [
         AuditLogReportExcelView.as_view(),
         name="audit-logs-report-excel",
     ),
+    # IT312 DNSC e-Clearance Hub Endpoints
+    path("hub/", include("api.hub.urls")),
     path("", include(router.urls)),
 ]
