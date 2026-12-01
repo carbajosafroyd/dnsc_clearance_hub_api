@@ -1,12 +1,17 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
+from django.contrib.auth.models import Group
+
+from api.audits.models import AuditLog
+from api.audits.services import AuditLogService
 from api.clearance.models import ClearanceType, ClearanceRequirement, StudentClearance, StudentClearanceItem
 from api.students.models import Student
 from api.schools.models import School
 from api.institutes.models import Institute
-from django.contrib.auth.models import Group
+from api.hub.permissions import resolve_actor_type
 
 
 OFFICES = [
@@ -87,10 +92,17 @@ def ensure_student_clearance(student: Student):
     return sc
 
 
-def update_office_clearance(student_id: str, office_name: str, is_cleared: bool, amount_due: Decimal = Decimal("0.00"), remarks: str = ""):
+def update_office_clearance(
+    student_id: str,
+    office_name: str,
+    is_cleared: bool,
+    amount_due: Decimal = Decimal("0.00"),
+    remarks: str = "",
+    actor_user=None,
+):
     """
-    Updates the clearance status of an office item (CLEARED or HOLD with reason).
-    Then re-evaluates the overall student clearance status.
+    Updates the clearance status of an office item (CLEARED or HOLD with reason),
+    re-evaluates overall student clearance status, and writes an immutable AuditLog entry.
     """
     try:
         student = Student.objects.get(s_studentID=student_id)
@@ -104,31 +116,94 @@ def update_office_clearance(student_id: str, office_name: str, is_cleared: bool,
     except StudentClearanceItem.DoesNotExist:
         return False, f"Office requirement '{office_name}' not found for student {student_id}"
 
-    if is_cleared:
-        item.status = StudentClearanceItem.ItemStatus.CLEARED
-        item.amount_due = Decimal("0.00")
-        item.remarks = remarks or "No outstanding obligations."
-        item.cleared_at = timezone.now()
-    else:
-        item.status = StudentClearanceItem.ItemStatus.HAS_ISSUE
-        item.amount_due = amount_due
-        item.remarks = remarks or "Obligations pending settlement."
-        item.cleared_at = None
+    old_values = {
+        "status": item.status,
+        "amount_due": str(item.amount_due) if item.amount_due is not None else None,
+        "remarks": item.remarks,
+    }
 
-    item.save()
+    with transaction.atomic():
+        if is_cleared:
+            item.status = StudentClearanceItem.ItemStatus.CLEARED
+            item.amount_due = Decimal("0.00")
+            item.remarks = remarks or "No outstanding obligations."
+            item.cleared_at = timezone.now()
+            if actor_user and getattr(actor_user, "is_authenticated", False):
+                item.cleared_by_user = actor_user
+        else:
+            item.status = StudentClearanceItem.ItemStatus.HAS_ISSUE
+            item.amount_due = amount_due
+            item.remarks = remarks or "Obligations pending settlement."
+            item.cleared_at = None
+            item.cleared_by_user = None
 
-    # Re-evaluate overall status
-    items = sc.items.all()
-    all_cleared = all(i.status == StudentClearanceItem.ItemStatus.CLEARED for i in items)
-    has_hold = any(i.status == StudentClearanceItem.ItemStatus.HAS_ISSUE for i in items)
+        item.save()
 
-    if all_cleared:
-        sc.status = StudentClearance.ClearanceStatus.COMPLETED
-        sc.date_completed = timezone.now()
-    elif has_hold:
-        sc.status = StudentClearance.ClearanceStatus.IN_PROGRESS
-    else:
-        sc.status = StudentClearance.ClearanceStatus.PENDING
+        # Re-evaluate overall status
+        items = sc.items.all()
+        all_cleared = all(i.status == StudentClearanceItem.ItemStatus.CLEARED for i in items)
+        has_hold = any(i.status == StudentClearanceItem.ItemStatus.HAS_ISSUE for i in items)
 
-    sc.save()
+        if all_cleared:
+            sc.status = StudentClearance.ClearanceStatus.COMPLETED
+            sc.date_completed = timezone.now()
+        elif has_hold:
+            sc.status = StudentClearance.ClearanceStatus.IN_PROGRESS
+            sc.date_completed = None
+        else:
+            sc.status = StudentClearance.ClearanceStatus.PENDING
+            sc.date_completed = None
+
+        sc.save()
+
+        # R16: Audit log of every sign-off and hold (who, what, when)
+        AuditLogService.log_action(
+            system=AuditLog.System.CLEARANCE,
+            entity_type="StudentClearanceItem",
+            entity_id=item.id,
+            action=AuditLog.Action.APPROVE if is_cleared else AuditLog.Action.REJECT,
+            actor_type=resolve_actor_type(actor_user),
+            actor_id=actor_user.id if (actor_user and getattr(actor_user, "is_authenticated", False)) else None,
+            old_values=old_values,
+            new_values={
+                "student_id": student_id,
+                "office": office_name,
+                "status": item.status,
+                "amount_due": str(item.amount_due),
+                "remarks": item.remarks,
+                "actor_username": getattr(actor_user, "username", "automation") if actor_user else "automation",
+            },
+        )
+
     return True, sc
+
+
+def build_hold_summary_data() -> dict:
+    """
+    R2: Builds the 'students on HOLD' breakdown grouped by office.
+    Shared by both the scheduled CLI command and the Hub REST endpoint.
+    """
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    hold_items = (
+        StudentClearanceItem.objects.filter(status=StudentClearanceItem.ItemStatus.HAS_ISSUE)
+        .select_related("student_clearance__student", "requirement")
+        .order_by("requirement__order_sequence", "student_clearance__student__s_lname")
+    )
+
+    by_office = {}
+    for item in hold_items:
+        office = item.requirement.name
+        student = item.student_clearance.student
+        by_office.setdefault(office, []).append({
+            "student_id": student.s_studentID,
+            "name": f"{student.s_lname}, {student.s_fname}",
+            "amount_due": float(item.amount_due or 0.0),
+            "remarks": item.remarks or "Hold flag active",
+        })
+
+    return {
+        "report_date": today_str,
+        "generated_at": datetime.now().isoformat(),
+        "total_holds": hold_items.count(),
+        "offices": by_office,
+    }

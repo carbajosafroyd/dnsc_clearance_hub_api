@@ -55,6 +55,12 @@ db.sqlite3
 media/
 staticfiles/
 
+# IT312 Hub runtime working folders
+drop_folder/
+archive/
+logs/
+reports/
+
 ############################################
 # ⚡ FastAPI / API projects
 ############################################

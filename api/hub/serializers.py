@@ -1,8 +1,8 @@
+from decimal import Decimal
 from rest_framework import serializers
+from api.audits.models import AuditLog
 from api.clearance.models import StudentClearance, StudentClearanceItem
-from api.students.models import Student
-from api.hub.models import ImportRejectLog, ClearanceDeadline, ProcessedManifest
-from api.hub.security.masking import mask_student_id
+from api.hub.models import ImportRejectLog, ProcessedManifest
 
 
 class HubClearanceItemSerializer(serializers.ModelSerializer):
@@ -41,6 +41,29 @@ class HubStudentClearanceSerializer(serializers.ModelSerializer):
         return f"{obj.student.s_lname}, {obj.student.s_fname}"
 
 
+class OfficeHoldInputSerializer(serializers.Serializer):
+    """R11: Allow-list input validation for placing a clearance hold."""
+    remarks = serializers.CharField(required=True, allow_blank=False, trim_whitespace=True, max_length=500)
+    amount_due = serializers.DecimalField(
+        required=False,
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        default=Decimal("0.00"),
+    )
+
+
+class OfficeClearInputSerializer(serializers.Serializer):
+    """R11: Allow-list input validation for clearing a requirement."""
+    remarks = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+        max_length=500,
+        default="Signed off by office staff.",
+    )
+
+
 class ImportRejectLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = ImportRejectLog
@@ -51,3 +74,20 @@ class ProcessedManifestSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProcessedManifest
         fields = "__all__"
+
+
+class HubAuditLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AuditLog
+        fields = [
+            "id",
+            "system",
+            "entity_type",
+            "entity_id",
+            "action",
+            "actor_type",
+            "actor_id",
+            "old_values",
+            "new_values",
+            "created_at",
+        ]
