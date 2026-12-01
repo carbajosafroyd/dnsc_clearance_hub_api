@@ -1,6 +1,9 @@
 import requests
-from datetime import datetime, date, timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from api.hub.models import ClearanceDeadline
+
+PH_TZ = ZoneInfo("Asia/Manila")
 
 
 class HolidayClient:
@@ -29,7 +32,7 @@ class HolidayClient:
 
     def calculate_deadline(self, start_date=None, working_days=10, academic_year="2026-2027", semester="1st Semester"):
         if start_date is None:
-            start_date = date.today()
+            start_date = datetime.now(PH_TZ).date()
         elif isinstance(start_date, str):
             start_date = datetime.strptime(start_date, "%Y-%m-%d").date()
 

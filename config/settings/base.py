@@ -260,6 +260,8 @@ AUTH_PASSWORD_VALIDATORS = [
 AUTH_USER_MODEL = "users.User"
 
 LANGUAGE_CODE = "en-us"
+# Keep UTC as DB/ORM timezone so MySQL TruncDate does not require loaded tzinfo tables on XAMPP;
+# Hub Philippine date logic explicitly uses ZoneInfo("Asia/Manila").
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
@@ -282,8 +284,6 @@ DEFAULT_TRUSTED_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
-    "https://e-clearance-dnsc.vercel.app",
-    "https://e-clearance-system-api.onrender.com",
 ]
 
 # Merge defaults with any environment variables, stripping any accidental trailing slashes
@@ -361,9 +361,9 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": os.getenv("API_TITLE", "E-CLEARANCE SYSTEM API"),
+    "TITLE": os.getenv("API_TITLE", "DNSC E-CLEARANCE HUB API"),
     "DESCRIPTION": os.getenv(
-        "API_DESCRIPTION", "Institute of Computing E-Clearance System API"
+        "API_DESCRIPTION", "IT312 DNSC e-Clearance Hub Integration & REST API"
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,  # hide raw schema from swagger

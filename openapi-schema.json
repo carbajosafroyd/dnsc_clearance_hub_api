@@ -1,9 +1,9 @@
 {
     "openapi": "3.0.3",
     "info": {
-        "title": "E-CLEARANCE SYSTEM API",
+        "title": "DNSC E-CLEARANCE HUB API",
         "version": "1.0.0",
-        "description": "Institute of Computing E-Clearance System API",
+        "description": "IT312 DNSC e-Clearance Hub Integration & REST API",
         "contact": {
             "email": "froydcarbajosa14@gmail.com"
         },
@@ -3032,7 +3032,7 @@
         "/api/v1/hub/verify-slip/{token}/": {
             "get": {
                 "operationId": "v1_hub_verify_slip_retrieve",
-                "description": "R15: Public QR verification endpoint to validate clearance slip authenticity.",
+                "description": "R15: Public QR verification endpoint requiring a cryptographically signed clearance slip token\n(<student_id>.<verification_token>.<hmac16>). Rejects unsigned or tampered tokens.",
                 "parameters": [
                     {
                         "in": "path",

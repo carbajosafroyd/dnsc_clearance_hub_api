@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - revamp
   pull_request:
     branches:
       - main
+      - revamp
 
 jobs:
   test:
@@ -19,6 +21,7 @@ jobs:
       JWT_SIGNING_KEY: "ci-test-jwt-signing-key-1234567890"
       PASSWORD_PEPPER_1: "ci-test-password-pepper-value-should-be-at-least-48-chars"
       PASSWORD_PEPPER_CURRENT_VERSION: "1"
+      HMAC_SECRET_KEY: "it312-starter-demo-key-change-me"
 
     steps:
       - name: Checkout Code

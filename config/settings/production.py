@@ -34,7 +34,7 @@ ALLOWED_HOSTS = sorted(
 
 _raw_csrf = env_list(
     "CSRF_TRUSTED_ORIGINS",
-    "https://*.onrender.com,https://*.vercel.app,https://e-clearance-dnsc.vercel.app",
+    "https://*.onrender.com,https://*.vercel.app",
 )
 _clean_csrf = []
 for _origin in _raw_csrf:

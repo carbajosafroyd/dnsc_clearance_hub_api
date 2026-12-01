@@ -41,5 +41,5 @@ EXPOSE 8000 10000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:${PORT:-8000}/health/live/ || exit 1
 
-# Launch production WSGI application with Gunicorn on dynamic $PORT
-CMD ["sh", "-c", "gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 3 --threads 2 --timeout 120"]
+# Launch production WSGI application with automatic migrations and Gunicorn on dynamic $PORT
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 3 --threads 2 --timeout 120"]

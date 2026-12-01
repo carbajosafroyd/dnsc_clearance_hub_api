@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.utils import timezone
 from django.contrib.auth.models import Group
@@ -183,7 +184,8 @@ def build_hold_summary_data() -> dict:
     R2: Builds the 'students on HOLD' breakdown grouped by office.
     Shared by both the scheduled CLI command and the Hub REST endpoint.
     """
-    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_local = datetime.now(ZoneInfo("Asia/Manila"))
+    today_str = now_local.strftime("%Y-%m-%d")
     hold_items = (
         StudentClearanceItem.objects.filter(status=StudentClearanceItem.ItemStatus.HAS_ISSUE)
         .select_related("student_clearance__student", "requirement")
@@ -203,7 +205,7 @@ def build_hold_summary_data() -> dict:
 
     return {
         "report_date": today_str,
-        "generated_at": datetime.now().isoformat(),
+        "generated_at": now_local.isoformat(),
         "total_holds": hold_items.count(),
         "offices": by_office,
     }
