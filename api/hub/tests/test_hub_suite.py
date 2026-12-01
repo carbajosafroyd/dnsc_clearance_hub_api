@@ -549,12 +549,16 @@ class HubMasterTestSuite(TestCase):
         self.assertIn("<clearanceReport", xml_resp.content.decode("utf-8"))
 
     def test_22_api_public_slip_verification(self):
-        """R15: Public QR verification returns authenticated clearance status."""
-        url = f"/api/v1/hub/verify-slip/{self.student_clearance.verification_token}/"
+        """R15: Public QR verification validates signed token and returns clearance status."""
+        signed_token = SlipSigner().generate_signed_token(
+            self.student.s_studentID, str(self.student_clearance.verification_token)
+        )
+        url = f"/api/v1/hub/verify-slip/{signed_token}/"
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         data = resp.json().get("data", resp.json())
         self.assertTrue(data["valid"])
+        self.assertTrue(data["signed"])
         self.assertEqual(data["clearance"]["student_id"], self.student.s_studentID)
 
     # =========================================================================
@@ -798,3 +802,39 @@ class HubMasterTestSuite(TestCase):
             format="multipart",
         )
         self.assertEqual(bad_ext.status_code, 400)
+
+    def test_36_public_slip_rejects_unsigned_uuid(self):
+        """R15: Public verification rejects raw unsigned UUID tokens with 400."""
+        url = f"/api/v1/hub/verify-slip/{self.student_clearance.verification_token}/"
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Unsigned slip token rejected", str(resp.json()))
+
+    def test_37_manifest_validator_fails_closed_when_deployed_without_key(self):
+        """R13 & R14: Deployed environment refuses missing HMAC_SECRET_KEY."""
+        from django.core.exceptions import ImproperlyConfigured
+        from django.test import override_settings
+        import os
+
+        with override_settings(IS_DEPLOYED=True), patch.dict(os.environ, {"HMAC_SECRET_KEY": ""}, clear=False):
+            with self.assertRaises(ImproperlyConfigured):
+                ManifestValidator()
+
+    def test_38_sign_manifest_roundtrip_with_custom_key(self):
+        """R14: sign_manifest_file creates a valid manifest verified only by the matching key."""
+        from api.hub.security.manifest_validator import sign_manifest_file
+
+        with tempfile.NamedTemporaryFile("wb", suffix=".csv", delete=False) as f:
+            f.write(b'StudentNo,Name,Term,Assessed,Paid,Balance,LastPaymentDate\n2023-59928,"Morales, Rhea",1S,"9,200","9,200",0.00,2026-09-11\n')
+            csv_path = Path(f.name)
+
+        manifest_path = sign_manifest_file(csv_path, source="accounting", record_count=1, key="team-custom-env-key")
+        ok, _ = ManifestValidator(key="team-custom-env-key").verify_file(str(csv_path))
+        self.assertTrue(ok)
+
+        wrong_ok, err = ManifestValidator(key="wrong-key").verify_file(str(csv_path))
+        self.assertFalse(wrong_ok)
+        self.assertIn("signature invalid", err)
+
+        csv_path.unlink()
+        manifest_path.unlink()

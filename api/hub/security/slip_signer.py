@@ -1,7 +1,8 @@
-import os
-import hmac
 import hashlib
-from django.utils import timezone
+import hmac
+import os
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 
 class SlipSigner:
@@ -11,7 +12,14 @@ class SlipSigner:
     """
 
     def __init__(self, secret=None):
-        self.secret = (secret or os.getenv("DJANGO_SECRET_KEY", "hub-slip-default-key")).encode("utf-8")
+        raw_secret = (
+            secret
+            if secret is not None
+            else (getattr(settings, "SECRET_KEY", None) or os.getenv("DJANGO_SECRET_KEY", ""))
+        )
+        if not raw_secret or not str(raw_secret).strip():
+            raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set to sign or verify clearance slips.")
+        self.secret = str(raw_secret).encode("utf-8")
 
     def generate_signed_token(self, student_id: str, verification_token: str) -> str:
         payload = f"{student_id}:{verification_token}".encode("utf-8")

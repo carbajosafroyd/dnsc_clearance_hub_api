@@ -479,7 +479,8 @@ class ClearanceReportExportView(APIView):
 @extend_schema(tags=["Hub - Slips & Verification"], responses=HubGenericPayloadSerializer)
 class PublicSlipVerificationView(APIView):
     """
-    R15: Public QR verification endpoint to validate clearance slip authenticity.
+    R15: Public QR verification endpoint requiring a cryptographically signed clearance slip token
+    (<student_id>.<verification_token>.<hmac16>). Rejects unsigned or tampered tokens.
     """
     permission_classes = [AllowAny]
     serializer_class = HubGenericPayloadSerializer
@@ -487,21 +488,31 @@ class PublicSlipVerificationView(APIView):
     def get(self, request, token):
         signer = SlipSigner()
 
-        if "." in token:
-            ok, payload_or_err = signer.verify_signed_token(token)
-            if not ok:
-                return Response({"valid": False, "error": payload_or_err}, status=status.HTTP_400_BAD_REQUEST)
-            uuid_str = payload_or_err["verification_token"]
-        else:
-            uuid_str = token
+        if "." not in token:
+            return Response(
+                {
+                    "valid": False,
+                    "error": "Unsigned slip token rejected; expected signed token format '<student_id>.<uuid>.<signature>'.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ok, payload_or_err = signer.verify_signed_token(token)
+        if not ok:
+            return Response({"valid": False, "error": payload_or_err}, status=status.HTTP_400_BAD_REQUEST)
+
+        uuid_str = payload_or_err["verification_token"]
+        student_id = payload_or_err["student_id"]
 
         try:
             sc = StudentClearance.objects.select_related("student__program").prefetch_related("items__requirement").get(
-                verification_token=uuid_str
+                verification_token=uuid_str,
+                student__s_studentID=student_id,
             )
             serializer = HubStudentClearanceSerializer(sc)
             return Response({
                 "valid": True,
+                "signed": True,
                 "verified_at": sc.date_completed,
                 "clearance": serializer.data,
             })

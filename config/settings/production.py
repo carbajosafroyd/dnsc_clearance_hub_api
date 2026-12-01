@@ -86,3 +86,8 @@ if IS_DEPLOYED and not EMAIL_SECRETS_KEYS:  # noqa: F405
         "For maximum production isolation, set EMAIL_SECRETS_KEY in your environment.",
         UserWarning,
     )
+
+if IS_DEPLOYED and not os.getenv("HMAC_SECRET_KEY", "").strip():
+    raise ImproperlyConfigured(
+        "HMAC_SECRET_KEY must be set in production when IS_DEPLOYED=True."
+    )
