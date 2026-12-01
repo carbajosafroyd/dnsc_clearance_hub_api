@@ -3,8 +3,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 from django.db.models import Q
 from django.http import HttpResponse
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,12 +14,20 @@ from api.clearance.models import StudentClearance, StudentClearanceItem
 from api.hub.clients.holiday_client import HolidayClient
 from api.hub.clients.registrar_client import RegistrarApiClient
 from api.hub.models import ImportRejectLog
-from api.hub.permissions import IsHubAdmin, IsHubStaffOrAdmin, IsHubStudentOwnerOrStaff
+from api.hub.permissions import (
+    IsHubAdmin,
+    IsHubStaffOrAdmin,
+    IsHubStudentOwnerOrStaff,
+    can_manage_office,
+    get_assigned_offices,
+    resolve_hub_role,
+)
 from api.hub.security.masking import mask_student_id
 from api.hub.security.slip_signer import SlipSigner
 from api.hub.serializers import (
     HubAuditLogSerializer,
     HubClearanceItemSerializer,
+    HubGenericPayloadSerializer,
     HubStudentClearanceSerializer,
     ImportRejectLogSerializer,
     OfficeClearInputSerializer,
@@ -28,16 +37,45 @@ from api.hub.services.drop_folder_service import run_drop_folder_pipeline
 from api.hub.services.hub_clearance_service import build_hold_summary_data, update_office_clearance
 
 ALLOWED_CLEARANCE_STATUSES = {"pending", "in_progress", "completed", "rejected"}
+ALLOWED_ITEM_STATUSES = {"pending", "cleared", "has_issue"}
+ALLOWED_OFFICES = {"library", "accounting", "student affairs", "registrar"}
 ALLOWED_EXPORT_FORMATS = {"csv", "json", "xml"}
 ALLOWED_REJECT_SOURCES = {"library", "accounting"}
 ALLOWED_AUDIT_ACTIONS = {choice[0] for choice in AuditLog.Action.choices}
 
 
+@extend_schema(tags=["Hub - Auth & Context"], responses=HubGenericPayloadSerializer)
+class HubMeView(APIView):
+    """
+    Returns authenticated caller's Hub role ('admin'|'staff'|'student'),
+    assigned office scopes (if office-scoped staff), and linked student ID.
+    """
+    permission_classes = [IsAuthenticated]
+    serializer_class = HubGenericPayloadSerializer
+
+    def get(self, request):
+        user = request.user
+        student = getattr(user, "student", None)
+        return Response({
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "hub_role": resolve_hub_role(user),
+            "groups": list(user.groups.values_list("name", flat=True)),
+            "assigned_offices": get_assigned_offices(user),
+            "student_id": student.s_studentID if student else None,
+        })
+
+
+@extend_schema(tags=["Hub - Integration & Automation"], request=None, responses=HubGenericPayloadSerializer)
 class RegistrarSyncView(APIView):
     """
     R5 & R12: Admin-only trigger to pull and synchronize the mock Registrar REST API.
     """
     permission_classes = [IsHubAdmin]
+    serializer_class = HubGenericPayloadSerializer
 
     def post(self, request):
         client = RegistrarApiClient()
@@ -55,11 +93,13 @@ class RegistrarSyncView(APIView):
             }, status=status.HTTP_502_BAD_GATEWAY)
 
 
+@extend_schema(tags=["Hub - Integration & Automation"], request=None, responses=HubGenericPayloadSerializer)
 class DropFolderProcessView(APIView):
     """
     R1 & R14: Admin-only trigger to verify manifests, import XML/CSV drop files, log, and archive.
     """
     permission_classes = [IsHubAdmin]
+    serializer_class = HubGenericPayloadSerializer
 
     def post(self, request):
         result = run_drop_folder_pipeline()
@@ -70,11 +110,22 @@ class DropFolderProcessView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+@extend_schema(
+    tags=["Hub - Clearances & Staff"],
+    responses=HubStudentClearanceSerializer(many=True),
+    parameters=[
+        OpenApiParameter("status", str, description="Filter overall status: pending|in_progress|completed|rejected"),
+        OpenApiParameter("office", str, description="Filter by office: Library|Accounting|Student Affairs|Registrar"),
+        OpenApiParameter("office_status", str, description="Filter item status for selected office: pending|cleared|has_issue"),
+        OpenApiParameter("search", str, description="Search by student ID or name"),
+    ],
+)
 class HubStudentListView(APIView):
     """
     R7, R11, R12: Staff/Admin endpoint listing students with per-office breakdown.
     """
     permission_classes = [IsHubStaffOrAdmin]
+    serializer_class = HubStudentClearanceSerializer
 
     def get(self, request):
         queryset = StudentClearance.objects.select_related("student__program").prefetch_related("items__requirement").all()
@@ -88,6 +139,34 @@ class HubStudentListView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             queryset = queryset.filter(status=normalized)
+
+        office_filter = request.query_params.get("office")
+        office_status = request.query_params.get("office_status")
+        if office_filter is not None and office_filter != "":
+            normalized_office = office_filter.strip().lower()
+            if normalized_office not in ALLOWED_OFFICES:
+                return Response(
+                    {"error": f"Invalid office '{office_filter}'. Allowed values: {sorted(ALLOWED_OFFICES)}."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            item_q = Q(items__requirement__name__iexact=office_filter.strip())
+            if office_status is not None and office_status != "":
+                normalized_item_status = office_status.strip().lower()
+                if normalized_item_status not in ALLOWED_ITEM_STATUSES:
+                    return Response(
+                        {"error": f"Invalid office_status '{office_status}'. Allowed values: {sorted(ALLOWED_ITEM_STATUSES)}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                item_q &= Q(items__status=normalized_item_status)
+            queryset = queryset.filter(item_q).distinct()
+        elif office_status is not None and office_status != "":
+            normalized_item_status = office_status.strip().lower()
+            if normalized_item_status not in ALLOWED_ITEM_STATUSES:
+                return Response(
+                    {"error": f"Invalid office_status '{office_status}'. Allowed values: {sorted(ALLOWED_ITEM_STATUSES)}."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(items__status=normalized_item_status).distinct()
 
         search = request.query_params.get("search")
         if search:
@@ -105,6 +184,7 @@ class HubStudentListView(APIView):
         })
 
 
+@extend_schema(tags=["Hub - Clearances & Staff"], responses=HubStudentClearanceSerializer)
 class HubStudentDetailView(APIView):
     """
     R7 & R12: Returns clearance record for a student (Students see own only; Staff/Admin see any).
@@ -122,11 +202,13 @@ class HubStudentDetailView(APIView):
             return Response({"error": f"Clearance record for student '{student_id}' not found."}, status=status.HTTP_404_NOT_FOUND)
 
 
+@extend_schema(tags=["Hub - Slips & Verification"], responses=HubGenericPayloadSerializer)
 class StudentSlipView(APIView):
     """
     R15: Generates the cryptographically signed clearance slip token for QR rendering.
     """
     permission_classes = [IsHubStudentOwnerOrStaff]
+    serializer_class = HubGenericPayloadSerializer
 
     def get(self, request, student_id):
         try:
@@ -146,11 +228,14 @@ class StudentSlipView(APIView):
         })
 
 
+@extend_schema(tags=["Hub - Clearances & Staff"], request=OfficeHoldInputSerializer, responses=HubClearanceItemSerializer)
 class OfficeHoldView(APIView):
     """
     R7, R11, R12, R16: Staff/Admin endpoint to place a student on HOLD with validated remarks & amount.
+    Office-scoped staff accounts can only update their assigned office.
     """
     permission_classes = [IsHubStaffOrAdmin]
+    serializer_class = OfficeHoldInputSerializer
 
     def patch(self, request, item_id):
         try:
@@ -158,12 +243,16 @@ class OfficeHoldView(APIView):
         except StudentClearanceItem.DoesNotExist:
             return Response({"error": f"Clearance item {item_id} not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        office_name = item.requirement.name
+        allowed, deny_reason = can_manage_office(request.user, office_name)
+        if not allowed:
+            return Response({"error": deny_reason}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = OfficeHoldInputSerializer(data=request.data)
         if not serializer.is_valid():
             return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
         student_id = item.student_clearance.student.s_studentID
-        office_name = item.requirement.name
 
         update_office_clearance(
             student_id=student_id,
@@ -182,11 +271,14 @@ class OfficeHoldView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+@extend_schema(tags=["Hub - Clearances & Staff"], request=OfficeClearInputSerializer, responses=HubClearanceItemSerializer)
 class OfficeClearView(APIView):
     """
     R7, R11, R12, R16: Staff/Admin endpoint to sign off student as CLEARED.
+    Office-scoped staff accounts can only sign off their assigned office.
     """
     permission_classes = [IsHubStaffOrAdmin]
+    serializer_class = OfficeClearInputSerializer
 
     def patch(self, request, item_id):
         try:
@@ -194,13 +286,17 @@ class OfficeClearView(APIView):
         except StudentClearanceItem.DoesNotExist:
             return Response({"error": f"Clearance item {item_id} not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        office_name = item.requirement.name
+        allowed, deny_reason = can_manage_office(request.user, office_name)
+        if not allowed:
+            return Response({"error": deny_reason}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = OfficeClearInputSerializer(data=request.data)
         if not serializer.is_valid():
             return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
 
         remarks = serializer.validated_data.get("remarks") or "Signed off by office staff."
         student_id = item.student_clearance.student.s_studentID
-        office_name = item.requirement.name
 
         update_office_clearance(
             student_id=student_id,
@@ -218,11 +314,20 @@ class OfficeClearView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+@extend_schema(
+    tags=["Hub - Integration & Automation"],
+    responses=HubGenericPayloadSerializer,
+    parameters=[
+        OpenApiParameter("days", int, description="Number of working days (1..180, default 10)"),
+        OpenApiParameter("start_date", str, description="Start date YYYY-MM-DD (default today)"),
+    ],
+)
 class ClearanceDeadlineView(APIView):
     """
     R6 & R11: Consumes Nager.Date API and returns calculated clearance deadline.
     """
     permission_classes = [AllowAny]
+    serializer_class = HubGenericPayloadSerializer
 
     def get(self, request):
         raw_days = request.query_params.get("days", "10")
@@ -247,11 +352,20 @@ class ClearanceDeadlineView(APIView):
         return Response(data)
 
 
+@extend_schema(
+    tags=["Hub - Reports & Audit"],
+    responses=HubGenericPayloadSerializer,
+    parameters=[
+        OpenApiParameter("format", str, description="Export format: json|csv|xml (default json)"),
+        OpenApiParameter("mask_id", str, description="Mask student IDs: true|false (default true)"),
+    ],
+)
 class ClearanceReportExportView(APIView):
     """
     R10, R11, R12, R16: Staff/Admin Registrar Report Export in CSV, JSON, and XML with ID masking.
     """
     permission_classes = [IsHubStaffOrAdmin]
+    serializer_class = HubGenericPayloadSerializer
 
     def perform_content_negotiation(self, request, force=False):
         # Allow ?format=csv or ?format=xml without DRF format suffix 404
@@ -328,11 +442,13 @@ class ClearanceReportExportView(APIView):
         })
 
 
+@extend_schema(tags=["Hub - Slips & Verification"], responses=HubGenericPayloadSerializer)
 class PublicSlipVerificationView(APIView):
     """
     R15: Public QR verification endpoint to validate clearance slip authenticity.
     """
     permission_classes = [AllowAny]
+    serializer_class = HubGenericPayloadSerializer
 
     def get(self, request, token):
         signer = SlipSigner()
@@ -359,6 +475,11 @@ class PublicSlipVerificationView(APIView):
             return Response({"valid": False, "error": "Clearance slip token not found in registry."}, status=status.HTTP_404_NOT_FOUND)
 
 
+@extend_schema(
+    tags=["Hub - Reports & Audit"],
+    parameters=[OpenApiParameter("source", str, description="Filter by source: library|accounting")],
+    responses=ImportRejectLogSerializer(many=True),
+)
 class RejectLogListView(APIView):
     """
     R9 & R11 & R12: Staff/Admin endpoint returning rejected import records.
@@ -383,16 +504,35 @@ class RejectLogListView(APIView):
         })
 
 
+@extend_schema(tags=["Hub - Reports & Audit"], responses=HubGenericPayloadSerializer)
 class HoldSummaryView(APIView):
     """
     R2 & R12: Staff/Admin endpoint returning students currently on HOLD grouped by office.
+    Office-scoped staff accounts see their assigned office(s) only.
     """
     permission_classes = [IsHubStaffOrAdmin]
+    serializer_class = HubGenericPayloadSerializer
 
     def get(self, request):
-        return Response(build_hold_summary_data())
+        data = build_hold_summary_data()
+        assigned = get_assigned_offices(request.user)
+        if assigned is not None:
+            allowed_lower = {o.lower() for o in assigned}
+            filtered_offices = {
+                office: students
+                for office, students in data["offices"].items()
+                if office.lower() in allowed_lower
+            }
+            data["offices"] = filtered_offices
+            data["total_holds"] = sum(len(s) for s in filtered_offices.values())
+        return Response(data)
 
 
+@extend_schema(
+    tags=["Hub - Reports & Audit"],
+    parameters=[OpenApiParameter("action", str, description="Filter by action: approve|reject|create|update|delete|cancel")],
+    responses=HubAuditLogSerializer(many=True),
+)
 class HubAuditLogListView(APIView):
     """
     R16 & R12: Staff/Admin endpoint exposing audit trail of sign-offs and holds.

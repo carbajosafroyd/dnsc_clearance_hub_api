@@ -12,8 +12,8 @@
 * **Authentication Scheme:** Stateless JWT Bearer Tokens (`Authorization: Bearer <access_token>`).
 * **Roles (3 Roles for Group Scope — R12):**
   1. `student` (`Students` group): Can view their own clearance status, deadline, and request their signed QR slip.
-  2. `staff` (`Office Signatory` / `Librarians` / `Cashiers` / `Program Chairs` groups): Can list students, view any student's clearance, place holds, sign off cleared items, view hold summaries, and download reports.
-  3. `admin` (`Clearance Management System Admins` / `School Admins` / `superuser`): Full access including syncing the Registrar masterlist, running drop-folder automation, viewing reject logs, and auditing sign-off trails.
+  2. `staff` (`Office Signatory`, `Library Staff`, `Accounting Staff`, `Student Affairs Staff`, `Registrar Staff`): Can list students, view any student's clearance, view hold summaries, and download reports. **Office-scoped staff accounts** (e.g., `Library Staff`) are restricted to placing holds and signing off **only** their assigned office (`403 Forbidden` on other offices).
+  3. `admin` (`Clearance Management System Admins` / `School Admins` / `superuser`): Full access across all offices, including syncing the Registrar masterlist, running drop-folder automation, viewing reject logs, and auditing sign-off trails.
 * **Standardized Response Envelope (`CustomResponseRenderer`):**
   Every JSON response is wrapped consistently:
   ```json
@@ -34,10 +34,11 @@
 | :-: | :--- | :--- | :--- | :--- | :--- |
 | 1 | `POST` | `/api/v1/login/` | Public | Authenticate with username/password and obtain JWT pair | `200`, `400`, `401` |
 | 2 | `GET` | `/api/v1/me/` | Authenticated | Return current user profile, role groups, and linked student info | `200`, `401` |
+| 2b | `GET` | `/api/v1/hub/me/` | Authenticated | Return caller's Hub role (`admin`/`staff`/`student`), `assigned_offices`, and `student_id` | `200`, `401` |
 | 3 | `POST` | `/api/v1/logout/` | Authenticated | Blacklist refresh token on sign-out | `205`, `400`, `401` |
 | 4 | `POST` | `/api/v1/hub/sync/registrar/` | `admin` | Pull student masterlist from Registrar API (with 503 retry) & sync DB | `200`, `401`, `403`, `502` |
 | 5 | `POST` | `/api/v1/hub/drop-folder/process/` | `admin` | Verify HMAC manifests, run XML/CSV importers, archive & log | `200`, `401`, `403`, `500` |
-| 6 | `GET` | `/api/v1/hub/students/` | `staff`, `admin` | List all students with clearance status (allow-listed `?status=`, `?search=`) | `200`, `400`, `401`, `403` |
+| 6 | `GET` | `/api/v1/hub/students/` | `staff`, `admin` | List students with per-office breakdown (`?status=`, `?office=`, `?office_status=`, `?search=`) | `200`, `400`, `401`, `403` |
 | 7 | `GET` | `/api/v1/hub/students/{student_id}/clearance/` | `student` (own), `staff`, `admin` | Get per-office (`CLEARED` / `HOLD`) and overall status for a student | `200`, `401`, `403`, `404` |
 | 8 | `GET` | `/api/v1/hub/students/{student_id}/slip/` | `student` (own), `staff`, `admin` | Generate/fetch signed QR clearance slip token & verification URL | `200`, `400`, `401`, `403`, `404` |
 | 9 | `PATCH` | `/api/v1/hub/clearance/{item_id}/hold/` | `staff`, `admin` | Place an office `HOLD` with mandatory remarks & optional amount due | `200`, `400`, `401`, `403`, `404` |

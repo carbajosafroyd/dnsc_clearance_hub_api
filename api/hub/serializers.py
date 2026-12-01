@@ -37,8 +37,13 @@ class HubStudentClearanceSerializer(serializers.ModelSerializer):
             "items",
         ]
 
-    def get_student_name(self, obj):
+    def get_student_name(self, obj) -> str:
         return f"{obj.student.s_lname}, {obj.student.s_fname}"
+
+
+class HubGenericPayloadSerializer(serializers.Serializer):
+    """Generic JSON response schema for drf-spectacular OpenAPI documentation."""
+    pass
 
 
 class OfficeHoldInputSerializer(serializers.Serializer):

@@ -7,6 +7,13 @@ ADMIN_GROUPS = {
     "Institute Admins",
 }
 
+OFFICE_GROUP_MAP = {
+    "Library Staff": "Library",
+    "Accounting Staff": "Accounting",
+    "Student Affairs Staff": "Student Affairs",
+    "Registrar Staff": "Registrar",
+}
+
 STAFF_GROUPS = {
     "Office Signatory",
     "Librarians",
@@ -16,6 +23,7 @@ STAFF_GROUPS = {
     "Advisers",
     "Governors",
     "Institute Staffs",
+    *OFFICE_GROUP_MAP.keys(),
 }
 
 
@@ -35,6 +43,45 @@ def is_hub_staff(user) -> bool:
     if is_hub_admin(user) or user.is_staff:
         return True
     return user.groups.filter(name__in=STAFF_GROUPS).exists()
+
+
+def get_assigned_offices(user) -> list[str] | None:
+    """
+    Returns the list of office names this user is scoped to, or None if unrestricted
+    (Admins and generic 'Office Signatory' accounts can act across all offices).
+    """
+    if not user or not user.is_authenticated:
+        return []
+    if is_hub_admin(user):
+        return None
+    user_groups = set(user.groups.values_list("name", flat=True))
+    assigned = [office for group_name, office in OFFICE_GROUP_MAP.items() if group_name in user_groups]
+    if assigned:
+        return assigned
+    if is_hub_staff(user):
+        return None
+    return []
+
+
+def can_manage_office(user, office_name: str) -> tuple[bool, str | None]:
+    """
+    Checks whether a staff/admin user is allowed to sign off or hold the given office.
+    """
+    assigned = get_assigned_offices(user)
+    if assigned is None:
+        return True, None
+    if any(office.lower() == office_name.lower() for office in assigned):
+        return True, None
+    return False, f"Your account is only authorized for {', '.join(assigned)}, not {office_name}."
+
+
+def resolve_hub_role(user) -> str:
+    """Returns canonical IT312 role label ('admin', 'staff', or 'student')."""
+    if is_hub_admin(user):
+        return "admin"
+    if is_hub_staff(user):
+        return "staff"
+    return "student"
 
 
 def resolve_actor_type(user) -> str:

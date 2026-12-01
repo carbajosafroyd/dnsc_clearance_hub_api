@@ -1,371 +1,151 @@
-# E-Clearance System API
+# DNSC e-Clearance Hub API (IT312 Track A)
 
 [![Django](https://img.shields.io/badge/Django-6.0-092E20?style=for-the-badge&logo=django&logoColor=white)](https://www.djangoproject.com/)
-[![Django REST Framework](https://img.shields.io/badge/DRF-3.15-red?style=for-the-badge&logo=django&logoColor=white)](https://www.django-rest-framework.org/)
-[![Docker](https://img.shields.io/badge/Docker-Enabled-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![MySQL](https://img.shields.io/badge/Database-MySQL%20%7C%20MariaDB-4479A1?style=for-the-badge&logo=mysql&logoColor=white)](https://www.mysql.com/)
-[![Render](https://img.shields.io/badge/Deployment-Render-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://render.com/)
+[![DRF](https://img.shields.io/badge/DRF-3.16-red?style=for-the-badge&logo=django&logoColor=white)](https://www.django-rest-framework.org/)
+[![MySQL](https://img.shields.io/badge/Database-MySQL%20%7C%20SQLite-4479A1?style=for-the-badge&logo=mysql&logoColor=white)](https://www.mysql.com/)
 
-A modern, multi-tenant digital clearance backend for educational institutions. Designed to automate and streamline the student academic clearance process with sequential approval workflows, deficiency tracking, proof upload settlement, transactional email alerts, digital certificate generation, and QR-based verification.
+Backend integration hub and REST API for the **IT312 Final Project: DNSC e-Clearance Hub** (Track A, 4-member group).  
+This service integrates heterogeneous office data sources (`Registrar JSON API`, `Library XML`, `Accounting CSV`, `Student Affairs` manual entries, and `Nager.Date` Philippine public holidays), validates signed manifests, maps records into a unified clearance schema, enforces 3-role RBAC, and issues cryptographically signed QR clearance slips.
 
----
-
-## 📑 Table of Contents
-
-- [Overview & Architecture](#-overview--architecture)
-- [Key Features](#-key-features)
-- [Quick Start Guide](#-quick-start-guide)
-  - [Prerequisites](#prerequisites)
-  - [Local Installation](#local-installation)
-  - [Environment Configuration](#environment-configuration)
-  - [Database Setup & Seeding](#database-setup--seeding)
-  - [Running the Application](#running-the-application)
-- [Environment Modes](#-environment-modes-local-vs-production)
-- [Database Management](#-database-management--seeding)
-- [RBAC & Clearance Roles](#-role-based-access-control-rbac)
-- [Security & Authentication](#-security--authentication)
-- [Transactional Email Alerts](#-transactional-email-alerts)
-- [Media Management (Cloudinary)](#-media-management-cloudinary)
-- [API Reference & Documentation](#-api-reference--documentation)
-- [Docker & Deployment](#-docker--deployment)
-- [Testing & Quality Assurance](#-testing--quality-assurance)
+> **Architecture Note:** The frontend client (Vue 3 + Vite) lives in a separate repository and communicates exclusively with this backend via REST (`/api/v1/`).
 
 ---
 
-## 🏛️ Overview & Architecture
+## 1. System Overview & Integrated Sources
 
-The **E-Clearance System API** is built as an independent, domain-driven REST service. It supports hierarchical multi-tenancy:
+| Office / External System | Format | Ingestion / Integration Mechanism |
+| :--- | :--- | :--- |
+| **Registrar Masterlist** | `JSON` | Read-only REST API (`IT312_Final_Project_Starter_Kit/registrar_mock_api.py`) with `X-API-Key`, paging, and `503` retry (`Retry-After`). |
+| **Library** | `XML` | Nightly export dropped into `drop_folder/` with `.manifest.json` (HMAC-SHA256 + SHA-256 + nonce replay check). |
+| **Accounting / Cashier** | `CSV` | Daily balance export dropped into `drop_folder/` with `.manifest.json` (strips thousands commas, logs invalid rows). |
+| **Student Affairs** | `JSON` | Manual sign-off / hold entries via Hub REST API (`PATCH /api/v1/hub/clearance/{item_id}/hold\|clear/`). |
+| **Nager.Date Public Holidays** | `JSON` | `https://date.nager.at/api/v3/PublicHolidays/2026/PH` for computing N-working-day clearance deadlines skipping weekends & PH holidays. |
 
-```mermaid
-flowchart TD
-    School["🏫 School / Campus"] --> Institute["🏢 Institute / Department"]
-    Institute --> Program["🎓 Degree Program"]
-    Institute --> Role["👥 Clearance Roles & Signatories"]
-    Program --> Student["👤 Student Enrollment"]
-    
-    Student --> Clearance["📋 Student Clearance Request"]
-    Clearance --> Items["📝 Clearance Items (Signatory Checklist)"]
-    Role --> Items
+---
+
+## 2. Prerequisites
+
+* **Python** `3.13`
+* **Database:** MySQL / MariaDB (e.g., XAMPP) **or** SQLite (`USE_SQLITE=True` for zero-setup local runs)
+* **Git**
+
+---
+
+## 3. Environment Variables (Names Only)
+
+Copy `.env.example` to `.env` and populate values locally (**never commit `.env` or real secrets**):
+
+```powershell
+Copy-Item .env.example .env
 ```
 
-Each clearance application transitions through a verified state machine:
+### Required & Integration Variables
+* **Core Django & Security:** `DJANGO_ENV`, `DEBUG`, `DJANGO_SECRET_KEY`, `PASSWORD_PEPPER_1`, `DJANGO_ALLOWED_HOSTS`, `IS_DEPLOYED`
+* **Database:** `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `USE_SQLITE`
+* **JWT & CORS:** `JWT_SIGNING_KEY`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`
+* **IT312 Clearance Hub Integration:** `HMAC_SECRET_KEY`, `REGISTRAR_API_URL`, `REGISTRAR_API_KEY`
+* **Optional Services:** `REDIS_URL`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`, `EMAIL_SECRETS_KEY`, `CLOUDINARY_CLOUD_NAME_1`, `CLOUDINARY_API_KEY_1`, `CLOUDINARY_API_SECRET_1`
 
-```mermaid
-stateDiagram-v2
-    [*] --> DRAFT: Student Initiates
-    DRAFT --> PENDING: Submitted
-    PENDING --> UNDER_REVIEW: Signatories Reviewing
-    UNDER_REVIEW --> DEFICIENT: Remarks / Dues Added
-    DEFICIENT --> UNDER_REVIEW: Proof of Settlement Uploaded
-    UNDER_REVIEW --> CLEARED: All Items Signed
-    CLEARED --> COMPLETED: Certificate & QR Issued
-    COMPLETED --> [*]
+Generate strong local secrets with:
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 ---
 
-## 🚀 Key Features
+## 4. Setup Steps
 
-* **Sequential & Concurrent Approval Workflow**: Requirements can be configured as linear stages or concurrent sign-offs across university departments (e.g., Dean, Program Chair, Cashier, Librarian, Governor, Adviser).
-* **Deficiency Management & Settlement**: Signatories can flag items with deficiencies (unreturned books, unpaid dues, missing records) with real-time proof-of-settlement uploads.
-* **Certificate Generation with QR Verification**: Automated PDF certificate generation upon clearance completion (`xhtml2pdf`) embedded with cryptographically verified QR lookup URLs.
-* **Transactional SMTP Email Delivery**: Asynchronous (`EMAIL_SEND_ASYNC=True`) notification engine alerting students on approval, deficiency remarks, and clearance completion.
-* **Multi-Tenant Scoping**: Fine-grained role isolation ensuring School Admins and Signatories only view and manage records belonging to their respective institute or department.
-* **Multi-Account Media CDN**: High-availability Cloudinary storage supporting automated versioning, zero-downtime key rotation, and per-tenant isolated folder structures.
-* **Password Pepper & Security**: Defense-in-depth security using versioned HMAC-SHA256 password peppering, rotating JWT authentication with blacklisting, and strict CORS/CSRF protections.
-
----
-
-## ⚡ Quick Start Guide
-
-### Prerequisites
-
-- **Python**: 3.12 or 3.13
-- **Database**: MySQL 8.0+ or MariaDB 10.4+ (or SQLite for instant zero-dependency testing)
-- **Git**
-
----
-
-### Local Installation
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/carbajosafroyd/e-clearance_system_api.git
-   cd e-clearance_system_api
+1. **Clone the repository and create a virtual environment:**
+   ```powershell
+   git clone https://github.com/carbajosafroyd/dnsc_clearance_hub_api.git
+   cd dnsc_clearance_hub_api
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
    ```
 
-2. **Create and activate a virtual environment:**
-   * **Windows (PowerShell):**
-     ```powershell
-     python -m venv .venv
-     .\.venv\Scripts\Activate.ps1
-     ```
-   * **macOS / Linux:**
-     ```bash
-     python3 -m venv .venv
-     source .venv/bin/activate
-     ```
-
-3. **Install dependencies:**
-   ```bash
+2. **Install dependencies:**
+   ```powershell
    pip install --upgrade pip
    pip install -r requirements.txt
    ```
 
----
-
-### Environment Configuration
-
-Copy the example environment file:
-```bash
-cp .env.example .env
-```
-
-Ensure the following minimal settings are configured in `.env`:
-
-```env
-# Core runtime
-DJANGO_ENV=local
-DEBUG=True
-DJANGO_SECRET_KEY=generate-a-strong-random-key-here
-PASSWORD_PEPPER_1=generate-a-strong-random-pepper-here
-
-# Database (choose SQLite or MySQL)
-USE_SQLITE=True   # Set False if using MySQL / XAMPP
-
-# URLs
-BACKEND_URL=http://127.0.0.1:8000
-FRONTEND_URL=http://localhost:5173
-```
-
-> [!TIP]
-> Generate secure secrets directly from Python:
-> ```bash
-> python -c "import secrets; print(secrets.token_urlsafe(48))"
-> ```
-
----
-
-### Database Setup & Seeding
-
-Run the self-healing bootstrap command to migrate and seed the foundational tenant hierarchy in one shot:
-
-```bash
-python manage.py bootstrap --essential
-```
-
-Want sample clearance templates, student records, and test sign-offs populated?
-```bash
-python manage.py seed_all
-```
-
----
-
-### Running the Application
-
-Start the local development server:
-```bash
-python manage.py runserver
-```
-
-Open your browser:
-* **Interactive Swagger UI**: [http://127.0.0.1:8000/api/docs/swagger/](http://127.0.0.1:8000/api/docs/swagger/)
-* **ReDoc Documentation**: [http://127.0.0.1:8000/api/docs/redoc/](http://127.0.0.1:8000/api/docs/redoc/)
-* **Django Admin**: [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/)
-* **Health Check Probe**: [http://127.0.0.1:8000/healthz](http://127.0.0.1:8000/healthz)
-
----
-
-## 🔄 Environment Modes: Local vs. Production
-
-Switching environments is handled seamlessly via `DJANGO_ENV` in `.env`:
-
-| Setting | Local Development (`DJANGO_ENV=local`) | Production (`DJANGO_ENV=production`) |
-| :--- | :--- | :--- |
-| **`DEBUG`** | `True` (Detailed stack traces) | `False` (Safe production errors) |
-| **`IS_DEPLOYED`** | `False` | `True` |
-| **Security Headers** | Relaxed for `localhost` | Strict HTTPS redirect, HSTS, secure cookies |
-| **Allowed Hosts** | `localhost`, `127.0.0.1`, `testserver` | Enforced via `DJANGO_ALLOWED_HOSTS` |
-| **Static Assets** | Served dynamically by Django | Compressed & cached via **WhiteNoise** |
-| **Database** | SQLite (`USE_SQLITE=True`) or local MySQL | Cloud-managed MySQL (e.g., Aiven / TiDB / RDS) |
-
----
-
-## 🌱 Database Management & Seeding
-
-### One-Command Bootstrapping
-
-| Command | Purpose |
-| :--- | :--- |
-| `python manage.py bootstrap` | Runs migrations and seeds required RBAC roles. |
-| `python manage.py bootstrap --essential` | Migrates and seeds foundational tenant data (Schools, Institutes, Programs, Admin accounts). |
-| `python manage.py bootstrap --demo` | Sets up a fully populated test clearance environment with demo students and clearance records. |
-| `python manage.py bootstrap --fresh` | **Full Reset**: Drops all existing tables, re-migrates from scratch, and seeds. |
-
-### Individual Seeders
-
-Seeders execute in strict dependency order:
-```bash
-python manage.py seed_rbac             # 1. Core permission catalog
-python manage.py seed_schools          # 2. Campuses and campus buildings
-python manage.py seed_institutes       # 3. Academic institutes / colleges
-python manage.py seed_programs         # 4. Degree programs
-python manage.py seed_users            # 5. Admin and staff role accounts
-python manage.py seed_students         # 6. Student records
-python manage.py seed_system_settings  # 7. Academic year, semester, toggles
-python manage.py seed_clearance        # 8. Clearance types, items, and workflows
-python manage.py seed_notifications   # 9. In-app notifications
-python manage.py seed_audits           # 10. Audit trail logs
-```
-
-### Pre-Configured Demo Accounts
-
-All seeded demo accounts are assigned the default development password: `password123`.
-
-* **Superadmin**: `superadmin`
-* **School Admin**: `<school>_admin` (e.g. `dnsc_admin`)
-* **Institute Admin**: `<school>_<institute>_admin` (e.g. `dnsc_ic_admin`)
-* **Clearance Signatories**:
-  - Dean: `dnsc_ic_dean`
-  - Program Chair: `dnsc_ic_programchair`
-  - Cashier: `dnsc_ic_cashier`
-  - Librarian: `dnsc_ic_librarian`
-  - Governor: `dnsc_ic_governor`
-  - Adviser: `dnsc_ic_adviser`
-* **Students**: `student2026000001`, `student2026000002`, ...
-
----
-
-## 🔐 Role-Based Access Control (RBAC)
-
-Every endpoint in the system is protected by scoped role permissions. Tenancy is strictly enforced so that administrative users can only inspect and approve records within their assigned school or institute.
-
-```
-Superuser
-  └── School Admin (Scoped to entire campus)
-        └── Institute Admin (Scoped to specific college/institute)
-              ├── Clearance Admin / Staff
-              ├── Department Signatories (Dean, Cashier, Librarian, etc.)
-              └── Students (Can only view and act on their own clearance records)
-```
-
-The live role and permission catalog can be inspected programmatically:
-* `GET /api/v1/access/` — Lists all registered roles, permissions, and delegations.
-* `GET /api/v1/me/` — Returns the authenticated user's profile, active roles, and granted permissions.
-
----
-
-## 🛡️ Security & Authentication
-
-* **HMAC-SHA256 Password Pepper**: Passwords are cryptographically blended with a secret pepper stored exclusively in the server environment before hashing. Supports seamless zero-downtime pepper rotation (`PASSWORD_PEPPER_CURRENT_VERSION`).
-* **JWT Authentication with Auto-Rotation**: Short-lived access tokens (15m) paired with rotatable refresh tokens (31d). Compromised tokens are automatically added to the server-side blacklist.
-* **Google OAuth2 Integration**: Allows direct student and staff sign-in using institutional Google accounts (`POST /api/v1/auth/google/`).
-* **Rate Limiting & Throttling**: Strict IP and account-based throttling on authentication endpoints (`POST /api/v1/login/`) to mitigate brute-force attempts.
-* **Audit Trail**: High-fidelity logging tracking administrative actions, approvals, rejections, and clearance certificate generation (`/api/v1/audit-logs/`).
-
----
-
-## 📧 Transactional Email Alerts
-
-The platform features an automated transactional email pipeline with asynchronous worker threads (`EMAIL_SEND_ASYNC=True`):
-
-* **Clearance Deficiency Notice**: Immediately alerts a student when a signatory leaves remarks or flags an unpaid deficiency balance, with a direct link to submit settlement proof.
-* **Clearance Completion & Certificate**: Automatically emails the student upon final sign-off, attaching the official PDF Clearance Certificate with an embedded verification QR code.
-* **Invitation & Password Reset**: Sends one-time activation links and secure password reset codes.
-* **Per-Tenant Sender Customization**: Each institute can designate its own outgoing Gmail account and app password, falling back to the institution default if unconfigured.
-
----
-
-## ☁️ Media Management (Cloudinary)
-
-Media assets (student avatars, institutional seals, clearance deficiency receipts, and clearance PDFs) are managed through a versioned Cloudinary integration.
-
-* **Multi-Account Failover**: Configure multiple Cloudinary accounts (`CLOUDINARY_CLOUD_NAME_1`, `CLOUDINARY_CLOUD_NAME_2`, etc.) to automatically scale beyond free-tier quotas.
-* **Deterministic Folder Hierarchy**:
-  ```
-  schools/<school_id>/logos/
-  schools/<school_id>/institutes/<institute_id>/logos/
-  schools/<school_id>/institutes/<institute_id>/students/<student_id>/clearance/
-  ```
-* **Auto-Purge Cascades**: Deleting an institute or student cleanly removes all corresponding CDN assets via prefix sweeps.
-
----
-
-## 🗺️ API Reference & Documentation
-
-| Resource / Endpoint | HTTP Method | Description |
-| :--- | :--- | :--- |
-| `/api/v1/login/` | `POST` | Authenticate with username/password to receive JWT pair. |
-| `/api/v1/token/refresh/` | `POST` | Rotate and issue a fresh access token. |
-| `/api/v1/auth/google/` | `POST` | Authenticate with Google OAuth2 ID token. |
-| `/api/v1/me/` | `GET`, `PATCH` | Inspect current user profile and update avatar. |
-| `/api/v1/student-clearances/` | `GET`, `POST` | List and initiate student clearance applications. |
-| `/api/v1/student-clearance-items/`| `GET`, `PATCH`| Review, sign off, or flag deficiencies on clearance items. |
-| `/api/v1/clearance-types/` | `GET`, `POST` | Manage clearance templates and requirements. |
-| `/api/v1/clearance-roles/` | `GET`, `POST` | Assign signatory roles to staff members. |
-| `/api/v1/notifications/` | `GET` | View user notifications and broadcast messages. |
-| `/api/v1/audit-logs/report/` | `GET` | Export audit trail logs to Excel or PDF. |
-| `/healthz` | `GET` | Fast liveness probe for monitoring and load balancers. |
-| `/health/` | `GET` | Detailed diagnostic health check (DB, cache, version). |
-
-Full request/response schemas are available interactively at `/api/docs/swagger/`.
-
----
-
-## 🐳 Docker & Deployment
-
-The repository includes a production-ready, security-hardened `Dockerfile` utilizing a non-root system user (`eclearance`) and WhiteNoise static compression.
-
-### Building & Running with Docker
-
-1. **Build the container image:**
-   ```bash
-   docker build -t e-clearance-api:latest .
+3. **Configure `.env` and run migrations:**
+   * If using XAMPP MySQL (`USE_SQLITE=False`), ensure MySQL is started and create database `dnsc_clearance_hub_db`.
+   * If using SQLite, set `USE_SQLITE=True` in `.env`.
+   ```powershell
+   python manage.py check
+   python manage.py migrate
    ```
 
-2. **Run the container:**
-   ```bash
-   docker run -p 8000:8000 --env-file .env e-clearance-api:latest
+4. **Seed IT312 roles and demo accounts:**
+   ```powershell
+   python manage.py seed_hub_demo
    ```
+   *(Pass `--password <your_dev_password>` or set `HUB_DEMO_PASSWORD` in your shell; otherwise a random local password is generated and printed.)*
 
-### Deploying to Render
-
-The service is pre-configured for one-click deployment on Render:
-1. Create a new **Web Service** pointing to your repository.
-2. Select **Docker** as the runtime.
-3. In **Settings**:
-   - **Health Check Path**: `/healthz`
-   - **Docker Build Context Directory**: `.`
-   - **Dockerfile Path**: `./Dockerfile`
-4. In **Environment Variables**, supply your production database credentials (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`), `DJANGO_SECRET_KEY`, `PASSWORD_PEPPER_1`, and `DJANGO_ENV=production`.
+   **Seeded Role Accounts:**
+   * **Admin (`admin`):** `hub_admin` (`Clearance Management System Admins`)
+   * **Office-Scoped Staff (`staff`):** `staff_library`, `staff_accounting`, `staff_sa`, `staff_registrar`
+   * **General Signatory Staff (`staff`):** `hub_staff` (`Office Signatory`)
+   * **Students (`student`):** `2023-59928` (*Morales, Rhea*), `2026-29417` (*Navarro, Mark*)
 
 ---
 
-## 🧪 Testing & Quality Assurance
+## 5. How to Run the Mock Registrar API, Importers, Scheduler & Server
 
-The codebase maintains rigorous automated test coverage across authentication, clearance state transitions, tenancy scoping, and PDF generation.
+### A. Start the Mock Registrar REST API (Terminal 1)
+```powershell
+cd IT312_Final_Project_Starter_Kit
+$env:REGISTRAR_API_KEY="it312-dev-key"
+python registrar_mock_api.py
+```
+Listens on `http://127.0.0.1:8001/api/v1` (requires `X-API-Key` header; deliberately returns `503` on every 10th request).
 
-Run the complete test suite:
-```bash
-python manage.py test
+### B. Pull Official Masterlist from Registrar API (Terminal 2)
+```powershell
+.\.venv\Scripts\python manage.py sync_registrar
 ```
 
-Run test suites for specific modules:
-```bash
-python manage.py test api.clearance.tests    # Clearance state machine & approval workflow
-python manage.py test api.rbac.tests         # Tenancy and permission scoping
-python manage.py test api.health.tests       # Health check liveness probes
+### C. Run the Drop-Folder Automation Script (Importer + Manifest Check + Archiver)
+Place `.xml` / `.csv` files and their `.manifest.json` files inside `drop_folder/`, or stage the starter kit files automatically:
+```powershell
+.\.venv\Scripts\python manage.py process_drop_folder --stage-starter-kit
+```
+* Verifies HMAC-SHA256 manifest signature, SHA-256 file hash, and replay nonce (`ProcessedManifest`).
+* Rejects tampered files (such as `IT312_Final_Project_Starter_Kit/tamper_tests/accounting_balances_2026-11-20.csv`).
+* Logs dirty records to `ImportRejectLog`, writes timestamped logs to `logs/`, and moves processed files to `archive/`.
+
+### D. Run the Daily "Students on HOLD" Scheduled Summary
+```powershell
+.\.venv\Scripts\python manage.py generate_hold_summary
+```
+Generates `reports/hold_summary_YYYY-MM-DD.json` grouped by office (suitable for `cron` or Windows Task Scheduler).
+
+### E. Start the Hub REST API Server
+```powershell
+.\.venv\Scripts\python manage.py runserver
+```
+* **API Root:** `http://127.0.0.1:8000/api/v1/`
+* **Swagger UI:** `http://127.0.0.1:8000/api/docs/swagger/`
+* **ReDoc:** `http://127.0.0.1:8000/api/docs/redoc/`
+
+---
+
+## 6. Running the Automated Test Suite (R17)
+
+Run all unit, security, RBAC, importer, API, and role-based E2E workflow tests:
+```powershell
+.\.venv\Scripts\python manage.py test api.hub
 ```
 
 ---
 
-## 👥 Authors & Contributors
+## 7. Project Documentation & Postman Artifacts
 
-* **Lead Developer**: Froyd Carbajosa ([@carbajosafroyd](https://github.com/carbajosafroyd))
-* **Institution**: Davao del Norte State College (DNSC)
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+* **Master Roadmap & Role Ownership:** [docs/IT312_DNSC_CLEARANCE_HUB_ROADMAP.md](docs/IT312_DNSC_CLEARANCE_HUB_ROADMAP.md)
+* **Week 15 Checkpoint Specs:**
+  * [Solution Design Draft (R3, R4)](docs/week15_checkpoint/01_SOLUTION_DESIGN_DRAFT.md)
+  * [Data Mapping Specification (R9)](docs/week15_checkpoint/02_DATA_MAPPING_SPECIFICATION.md)
+  * [Hub REST API Specification (R7)](docs/week15_checkpoint/03_HUB_API_SPECIFICATION.md)
+* **OpenAPI Schemas:** [openapi-schema.yaml](openapi-schema.yaml) & [openapi-schema.json](openapi-schema.json)
+* **Postman Collection & Environment:** [docs/postman/](docs/postman/)

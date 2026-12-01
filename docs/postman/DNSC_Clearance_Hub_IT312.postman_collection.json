@@ -1,0 +1,323 @@
+{
+  "info": {
+    "_postman_id": "9f2f7b1a-6c43-4e8a-9b2e-312000000001",
+    "name": "DNSC e-Clearance Hub API (IT312)",
+    "description": "IT312 Track A Hub REST API collection covering JWT Auth, Admin Sync & Drop-Folder Automation, Office-Scoped Staff Sign-Offs/Holds, Student Slip Generation, Reports (CSV/JSON/XML), and Public QR Verification.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Login (JWT Token Pair)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.access) {",
+                  "    pm.environment.set('access_token', json.data.access);",
+                  "    pm.environment.set('refresh_token', json.data.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/login/",
+              "host": ["{{base_url}}"],
+              "path": ["login", ""]
+            }
+          }
+        },
+        {
+          "name": "Hub Role & Office Scope Context (hub/me)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/me/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "me", ""]
+            }
+          }
+        },
+        {
+          "name": "Logout (Blacklist Refresh Token)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/logout/",
+              "host": ["{{base_url}}"],
+              "path": ["logout", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Admin - Sync & Automation",
+      "item": [
+        {
+          "name": "Sync Registrar Masterlist (R5)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/hub/sync/registrar/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "sync", "registrar", ""]
+            }
+          }
+        },
+        {
+          "name": "Process Drop Folder (R1 & R14)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/hub/drop-folder/process/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "drop-folder", "process", ""]
+            }
+          }
+        },
+        {
+          "name": "List Import Reject Logs (R9)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/reports/reject-log/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "reports", "reject-log", ""]
+            }
+          }
+        },
+        {
+          "name": "List Clearance Audit Logs (R16)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/audit-logs/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "audit-logs", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Office Staff - Sign-offs & Holds",
+      "item": [
+        {
+          "name": "List Students (Filter by Office & Status)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/students/?office=Library",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "students", ""],
+              "query": [
+                { "key": "office", "value": "Library" },
+                { "key": "office_status", "value": "has_issue", "disabled": true },
+                { "key": "status", "value": "in_progress", "disabled": true },
+                { "key": "search", "value": "2023", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Place Office Hold (R7 & R11)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remarks\": \"Unreturned reference book\",\n  \"amount_due\": \"150.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/hub/clearance/{{item_id}}/hold/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "clearance", "{{item_id}}", "hold", ""]
+            }
+          }
+        },
+        {
+          "name": "Sign Off Office as Cleared (R7 & R16)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remarks\": \"Cleared by office signatory.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/hub/clearance/{{item_id}}/clear/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "clearance", "{{item_id}}", "clear", ""]
+            }
+          }
+        },
+        {
+          "name": "Get Daily Students on HOLD Summary (R2)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/reports/hold-summary/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "reports", "hold-summary", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Student - Status & Slip",
+      "item": [
+        {
+          "name": "Get Student Clearance Detail",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/students/{{student_id}}/clearance/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "students", "{{student_id}}", "clearance", ""]
+            }
+          }
+        },
+        {
+          "name": "Get Signed QR Clearance Slip Token (R15)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Slip token retrieved', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.signed_token) {",
+                  "    pm.environment.set('slip_token', json.data.signed_token);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/students/{{student_id}}/slip/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "students", "{{student_id}}", "slip", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Reports & Public Verification",
+      "item": [
+        {
+          "name": "Get Clearance Deadline via Nager.Date (R6)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/deadline/?days=10",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "deadline", ""],
+              "query": [
+                { "key": "days", "value": "10" },
+                { "key": "start_date", "value": "2026-11-25", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Registrar Report - JSON (Masked IDs) (R10 & R16)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/reports/clearance/?format=json&mask_id=true",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "reports", "clearance", ""],
+              "query": [
+                { "key": "format", "value": "json" },
+                { "key": "mask_id", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Registrar Report - CSV (R10)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/reports/clearance/?format=csv&mask_id=true",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "reports", "clearance", ""],
+              "query": [
+                { "key": "format", "value": "csv" },
+                { "key": "mask_id", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Registrar Report - XML (R10)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/reports/clearance/?format=xml&mask_id=true",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "reports", "clearance", ""],
+              "query": [
+                { "key": "format", "value": "xml" },
+                { "key": "mask_id", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Signed QR Clearance Slip (Public) (R15)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/hub/verify-slip/{{slip_token}}/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "verify-slip", "{{slip_token}}", ""]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

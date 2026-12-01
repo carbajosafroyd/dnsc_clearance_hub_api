@@ -2,6 +2,9 @@ from django.urls import path
 from api.hub import views
 
 urlpatterns = [
+    # Caller role & office scope context
+    path("me/", views.HubMeView.as_view(), name="hub-me"),
+
     # External APIs & Automation (Admin)
     path("sync/registrar/", views.RegistrarSyncView.as_view(), name="hub-sync-registrar"),
     path("drop-folder/process/", views.DropFolderProcessView.as_view(), name="hub-drop-folder-process"),

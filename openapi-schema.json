@@ -2528,6 +2528,503 @@
                 }
             }
         },
+        "/api/v1/hub/audit-logs/": {
+            "get": {
+                "operationId": "v1_hub_audit_logs_list",
+                "description": "R16 & R12: Staff/Admin endpoint exposing audit trail of sign-offs and holds.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Filter by action: approve|reject|create|update|delete|cancel"
+                    }
+                ],
+                "tags": [
+                    "Hub - Reports & Audit"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/HubAuditLog"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/clearance/{item_id}/clear/": {
+            "patch": {
+                "operationId": "v1_hub_clearance_clear_partial_update",
+                "description": "R7, R11, R12, R16: Staff/Admin endpoint to sign off student as CLEARED.\nOffice-scoped staff accounts can only sign off their assigned office.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "item_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "Hub - Clearances & Staff"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeClearInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeClearInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeClearInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HubClearanceItem"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/clearance/{item_id}/hold/": {
+            "patch": {
+                "operationId": "v1_hub_clearance_hold_partial_update",
+                "description": "R7, R11, R12, R16: Staff/Admin endpoint to place a student on HOLD with validated remarks & amount.\nOffice-scoped staff accounts can only update their assigned office.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "item_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "Hub - Clearances & Staff"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeHoldInput"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeHoldInput"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOfficeHoldInput"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HubClearanceItem"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/deadline/": {
+            "get": {
+                "operationId": "v1_hub_deadline_retrieve",
+                "description": "R6 & R11: Consumes Nager.Date API and returns calculated clearance deadline.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "days",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Number of working days (1..180, default 10)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "start_date",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Start date YYYY-MM-DD (default today)"
+                    }
+                ],
+                "tags": [
+                    "Hub - Integration & Automation"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    },
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/drop-folder/process/": {
+            "post": {
+                "operationId": "v1_hub_drop_folder_process_create",
+                "description": "R1 & R14: Admin-only trigger to verify manifests, import XML/CSV drop files, log, and archive.",
+                "tags": [
+                    "Hub - Integration & Automation"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/me/": {
+            "get": {
+                "operationId": "v1_hub_me_retrieve",
+                "description": "Returns authenticated caller's Hub role ('admin'|'staff'|'student'),\nassigned office scopes (if office-scoped staff), and linked student ID.",
+                "tags": [
+                    "Hub - Auth & Context"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/reports/clearance/": {
+            "get": {
+                "operationId": "v1_hub_reports_clearance_retrieve",
+                "description": "R10, R11, R12, R16: Staff/Admin Registrar Report Export in CSV, JSON, and XML with ID masking.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "format",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Export format: json|csv|xml (default json)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "mask_id",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Mask student IDs: true|false (default true)"
+                    }
+                ],
+                "tags": [
+                    "Hub - Reports & Audit"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/reports/hold-summary/": {
+            "get": {
+                "operationId": "v1_hub_reports_hold_summary_retrieve",
+                "description": "R2 & R12: Staff/Admin endpoint returning students currently on HOLD grouped by office.\nOffice-scoped staff accounts see their assigned office(s) only.",
+                "tags": [
+                    "Hub - Reports & Audit"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/reports/reject-log/": {
+            "get": {
+                "operationId": "v1_hub_reports_reject_log_list",
+                "description": "R9 & R11 & R12: Staff/Admin endpoint returning rejected import records.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "source",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Filter by source: library|accounting"
+                    }
+                ],
+                "tags": [
+                    "Hub - Reports & Audit"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ImportRejectLog"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/students/": {
+            "get": {
+                "operationId": "v1_hub_students_list",
+                "description": "R7, R11, R12: Staff/Admin endpoint listing students with per-office breakdown.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "office",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Filter by office: Library|Accounting|Student Affairs|Registrar"
+                    },
+                    {
+                        "in": "query",
+                        "name": "office_status",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Filter item status for selected office: pending|cleared|has_issue"
+                    },
+                    {
+                        "in": "query",
+                        "name": "search",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Search by student ID or name"
+                    },
+                    {
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "Filter overall status: pending|in_progress|completed|rejected"
+                    }
+                ],
+                "tags": [
+                    "Hub - Clearances & Staff"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/HubStudentClearance"
+                                    }
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/students/{student_id}/clearance/": {
+            "get": {
+                "operationId": "v1_hub_students_clearance_retrieve",
+                "description": "R7 & R12: Returns clearance record for a student (Students see own only; Staff/Admin see any).",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "student_id",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "Hub - Clearances & Staff"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HubStudentClearance"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/students/{student_id}/slip/": {
+            "get": {
+                "operationId": "v1_hub_students_slip_retrieve",
+                "description": "R15: Generates the cryptographically signed clearance slip token for QR rendering.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "student_id",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "Hub - Slips & Verification"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/sync/registrar/": {
+            "post": {
+                "operationId": "v1_hub_sync_registrar_create",
+                "description": "R5 & R12: Admin-only trigger to pull and synchronize the mock Registrar REST API.",
+                "tags": [
+                    "Hub - Integration & Automation"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1/hub/verify-slip/{token}/": {
+            "get": {
+                "operationId": "v1_hub_verify_slip_retrieve",
+                "description": "R15: Public QR verification endpoint to validate clearance slip authenticity.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "token",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "Hub - Slips & Verification"
+                ],
+                "security": [
+                    {
+                        "jwtAuth": []
+                    },
+                    {}
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1/institutes/": {
             "get": {
                 "operationId": "v1_institutes_list",
@@ -5844,10 +6341,11 @@
                                 "dropped",
                                 "enrolled",
                                 "graduated",
+                                "loa",
                                 "to_be_updated"
                             ]
                         },
-                        "description": "* `enrolled` - ENROLLED\n* `graduated` - GRADUATED\n* `dropped` - DROPPED\n* `to_be_updated` - TO BE UPDATED"
+                        "description": "* `enrolled` - ENROLLED\n* `graduated` - GRADUATED\n* `dropped` - DROPPED\n* `to_be_updated` - TO BE UPDATED\n* `loa` - LOA"
                     },
                     {
                         "in": "query",
@@ -9094,6 +9592,205 @@
                     "name"
                 ]
             },
+            "HubAuditLog": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "system": {
+                        "$ref": "#/components/schemas/AuditSystemEnum"
+                    },
+                    "entity_type": {
+                        "type": "string",
+                        "maxLength": 100
+                    },
+                    "entity_id": {
+                        "type": "string",
+                        "maxLength": 50
+                    },
+                    "action": {
+                        "$ref": "#/components/schemas/ActionEnum"
+                    },
+                    "actor_type": {
+                        "$ref": "#/components/schemas/ActorTypeEnum"
+                    },
+                    "actor_id": {
+                        "type": "integer",
+                        "maximum": 2147483647,
+                        "minimum": -2147483648,
+                        "nullable": true
+                    },
+                    "old_values": {
+                        "nullable": true
+                    },
+                    "new_values": {
+                        "nullable": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "action",
+                    "actor_type",
+                    "created_at",
+                    "entity_id",
+                    "entity_type",
+                    "id",
+                    "system"
+                ]
+            },
+            "HubClearanceItem": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "office_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "sequence": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/StudentClearanceItemStatusEnum"
+                    },
+                    "amount_due": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,8}(?:\\.\\d{0,2})?$",
+                        "nullable": true
+                    },
+                    "remarks": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "cleared_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "office_name",
+                    "sequence"
+                ]
+            },
+            "HubStudentClearance": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "student_id": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "student_name": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "program": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "year_level": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "student_status": {
+                        "type": "string",
+                        "readOnly": true
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/StudentClearanceStatusEnum"
+                    },
+                    "verification_token": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true,
+                        "nullable": true
+                    },
+                    "date_completed": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HubClearanceItem"
+                        },
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "items",
+                    "program",
+                    "student_id",
+                    "student_name",
+                    "student_status",
+                    "verification_token",
+                    "year_level"
+                ]
+            },
+            "ImportRejectLog": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true
+                    },
+                    "source": {
+                        "type": "string",
+                        "maxLength": 50
+                    },
+                    "batch_file": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "record_identifier": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 100
+                    },
+                    "raw_payload": {
+                        "type": "string"
+                    },
+                    "reject_reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "batch_file",
+                    "created_at",
+                    "id",
+                    "raw_payload",
+                    "reject_reason",
+                    "source",
+                    "updated_at"
+                ]
+            },
             "InstituteCreate": {
                 "type": "object",
                 "description": "Schema for creating an institute. Multipart when an image is attached.",
@@ -10558,6 +11255,33 @@
                         "writeOnly": true,
                         "description": "The app password for email_host_user. Omit or send blank to keep the stored one. Never returned.",
                         "maxLength": 200
+                    }
+                }
+            },
+            "PatchedOfficeClearInput": {
+                "type": "object",
+                "description": "R11: Allow-list input validation for clearing a requirement.",
+                "properties": {
+                    "remarks": {
+                        "type": "string",
+                        "default": "Signed off by office staff.",
+                        "maxLength": 500
+                    }
+                }
+            },
+            "PatchedOfficeHoldInput": {
+                "type": "object",
+                "description": "R11: Allow-list input validation for placing a clearance hold.",
+                "properties": {
+                    "remarks": {
+                        "type": "string",
+                        "maxLength": 500
+                    },
+                    "amount_due": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,8}(?:\\.\\d{0,2})?$",
+                        "default": "0.00"
                     }
                 }
             },
@@ -12404,10 +13128,11 @@
                     "enrolled",
                     "graduated",
                     "dropped",
-                    "to_be_updated"
+                    "to_be_updated",
+                    "loa"
                 ],
                 "type": "string",
-                "description": "* `enrolled` - ENROLLED\n* `graduated` - GRADUATED\n* `dropped` - DROPPED\n* `to_be_updated` - TO BE UPDATED"
+                "description": "* `enrolled` - ENROLLED\n* `graduated` - GRADUATED\n* `dropped` - DROPPED\n* `to_be_updated` - TO BE UPDATED\n* `loa` - LOA"
             },
             "StudentUserSlimRead": {
                 "type": "object",
