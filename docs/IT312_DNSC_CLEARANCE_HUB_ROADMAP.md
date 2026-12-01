@@ -260,7 +260,3 @@ flowchart TD
      ```
 5. **Step 5: Scaffold `api.hub` & Start Week 15 Tasks**
    - We will create `api/hub` with models for manifests and reject logs, enabling your API Developer and Data Integration Engineer to write clean, modular code!
-
-
-
-i want to change thi
