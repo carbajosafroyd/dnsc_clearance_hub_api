@@ -38,6 +38,7 @@
 | 3 | `POST` | `/api/v1/logout/` | Authenticated | Blacklist refresh token on sign-out | `205`, `400`, `401` |
 | 4 | `POST` | `/api/v1/hub/sync/registrar/` | `admin` | Pull student masterlist from Registrar API (with 503 retry) & sync DB | `200`, `401`, `403`, `502` |
 | 5 | `POST` | `/api/v1/hub/drop-folder/process/` | `admin` | Verify HMAC manifests, run XML/CSV importers, archive & log | `200`, `401`, `403`, `500` |
+| 5b | `POST` | `/api/v1/hub/drop-folder/upload/` | `admin` | Upload `data_file` (`.csv`/`.xml`) + `manifest_file` (`.json`), verify HMAC/SHA-256/nonce, & import | `200`, `400`, `401`, `403` |
 | 6 | `GET` | `/api/v1/hub/students/` | `staff`, `admin` | List students with per-office breakdown (`?status=`, `?office=`, `?office_status=`, `?search=`) | `200`, `400`, `401`, `403` |
 | 7 | `GET` | `/api/v1/hub/students/{student_id}/clearance/` | `student` (own), `staff`, `admin` | Get per-office (`CLEARED` / `HOLD`) and overall status for a student | `200`, `401`, `403`, `404` |
 | 8 | `GET` | `/api/v1/hub/students/{student_id}/slip/` | `student` (own), `staff`, `admin` | Generate/fetch signed QR clearance slip token & verification URL | `200`, `400`, `401`, `403`, `404` |

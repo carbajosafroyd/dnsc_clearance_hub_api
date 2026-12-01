@@ -2734,6 +2734,40 @@
                 }
             }
         },
+        "/api/v1/hub/drop-folder/upload/": {
+            "post": {
+                "operationId": "v1_hub_drop_folder_upload_create",
+                "description": "R1, R9, R14: Cloud-friendly Admin upload endpoint accepting multipart data_file (.csv|.xml)\nand manifest_file (.manifest.json), verifying HMAC/SHA256/nonce before importing.",
+                "tags": [
+                    "Hub - Integration & Automation"
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DropFolderUpload"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DropFolderUpload"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "jwtAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1/hub/me/": {
             "get": {
                 "operationId": "v1_hub_me_retrieve",
@@ -9343,6 +9377,24 @@
                 "required": [
                     "password",
                     "username"
+                ]
+            },
+            "DropFolderUpload": {
+                "type": "object",
+                "description": "R11 & R14: Allow-list validation for cloud/UI drop-folder file uploads.",
+                "properties": {
+                    "data_file": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "manifest_file": {
+                        "type": "string",
+                        "format": "uri"
+                    }
+                },
+                "required": [
+                    "data_file",
+                    "manifest_file"
                 ]
             },
             "EmailChangeCancelSuccess": {

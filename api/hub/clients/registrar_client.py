@@ -20,10 +20,10 @@ class RegistrarApiClient:
     - Synchronizes students into the database
     """
 
-    def __init__(self, base_url=None, api_key=None):
+    def __init__(self, base_url=None, api_key=None, timeout=None):
         self.base_url = (base_url or os.getenv("REGISTRAR_API_URL", "http://127.0.0.1:8001/api/v1")).rstrip("/")
         self.api_key = api_key or os.getenv("REGISTRAR_API_KEY", "it312-dev-key")
-        self.timeout = 5
+        self.timeout = int(timeout if timeout is not None else os.getenv("REGISTRAR_API_TIMEOUT", "15"))
         self.max_retries = 3
 
     def _get_headers(self):

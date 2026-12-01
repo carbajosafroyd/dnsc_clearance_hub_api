@@ -76,6 +76,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8001"))
-    print(f"Mock Registrar API on http://127.0.0.1:{port}/api/v1  (Ctrl+C to stop)")
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    print(f"Mock Registrar API on http://{host}:{port}/api/v1  (Ctrl+C to stop)")
+    ThreadingHTTPServer((host, port), Handler).serve_forever()

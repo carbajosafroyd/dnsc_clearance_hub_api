@@ -46,6 +46,30 @@ class HubGenericPayloadSerializer(serializers.Serializer):
     pass
 
 
+class DropFolderUploadSerializer(serializers.Serializer):
+    """R11 & R14: Allow-list validation for cloud/UI drop-folder file uploads."""
+    MAX_DATA_BYTES = 5 * 1024 * 1024
+    MAX_MANIFEST_BYTES = 1 * 1024 * 1024
+
+    data_file = serializers.FileField()
+    manifest_file = serializers.FileField()
+
+    def validate_data_file(self, value):
+        name_lower = value.name.lower()
+        if not (name_lower.endswith(".csv") or name_lower.endswith(".xml")):
+            raise serializers.ValidationError("Only .csv and .xml export files are allowed.")
+        if value.size > self.MAX_DATA_BYTES:
+            raise serializers.ValidationError("Data file exceeds 5 MB limit.")
+        return value
+
+    def validate_manifest_file(self, value):
+        if not value.name.lower().endswith(".json"):
+            raise serializers.ValidationError("Manifest file must be a .json file.")
+        if value.size > self.MAX_MANIFEST_BYTES:
+            raise serializers.ValidationError("Manifest file exceeds 1 MB limit.")
+        return value
+
+
 class OfficeHoldInputSerializer(serializers.Serializer):
     """R11: Allow-list input validation for placing a clearance hold."""
     remarks = serializers.CharField(required=True, allow_blank=False, trim_whitespace=True, max_length=500)

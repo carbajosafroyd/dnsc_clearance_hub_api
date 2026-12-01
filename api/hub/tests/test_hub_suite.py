@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
@@ -702,3 +703,98 @@ class HubMasterTestSuite(TestCase):
             self.assertFalse(csv_path.exists())
             self.assertTrue(any(archive_dir.iterdir()))
             self.assertTrue(Path(res["log_file"]).exists())
+
+    def test_33_drop_folder_upload_valid_and_replay_rejected(self):
+        """Admin upload endpoint ingests valid signed CSV, then blocks replay of same manifest."""
+        self._auth_as(self.admin_user)
+        csv_bytes = (
+            b'StudentNo,Name,Term,Assessed,Paid,Balance,LastPaymentDate\n'
+            b'2023-59928,"Morales, Rhea",1S 2026-2027,"9,200.00","9,200.00",0.00,2026-09-11\n'
+        )
+        manifest_data = {
+            "file": "upload_test.csv",
+            "source": "accounting",
+            "sha256": hashlib.sha256(csv_bytes).hexdigest(),
+            "record_count": 1,
+            "nonce": "upload_nonce_valid_001",
+        }
+        key = b"it312-starter-demo-key-change-me"
+        body = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        manifest_data["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
+        manifest_bytes = json.dumps(manifest_data).encode("utf-8")
+
+        resp = self.client.post(
+            "/api/v1/hub/drop-folder/upload/",
+            data={
+                "data_file": SimpleUploadedFile("upload_test.csv", csv_bytes, content_type="text/csv"),
+                "manifest_file": SimpleUploadedFile("upload_test.csv.manifest.json", manifest_bytes, content_type="application/json"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, 200)
+        res_data = resp.json().get("data", resp.json())
+        self.assertEqual(res_data["result"]["valid_records"], 1)
+
+        # Replay same file + manifest -> rejected 400
+        replay_resp = self.client.post(
+            "/api/v1/hub/drop-folder/upload/",
+            data={
+                "data_file": SimpleUploadedFile("upload_test.csv", csv_bytes, content_type="text/csv"),
+                "manifest_file": SimpleUploadedFile("upload_test.csv.manifest.json", manifest_bytes, content_type="application/json"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(replay_resp.status_code, 400)
+        self.assertIn("Replay attack detected", str(replay_resp.json()))
+
+    def test_34_drop_folder_upload_tampered_file_rejected(self):
+        """Admin upload endpoint rejects tampered CSV before parsing."""
+        self._auth_as(self.admin_user)
+        original_bytes = b'StudentNo,Name,Term,Assessed,Paid,Balance,LastPaymentDate\n2023-59928,"Morales, Rhea",1S,"9,200","7,700","1,500.00",2026-10-27\n'
+        tampered_bytes = b'StudentNo,Name,Term,Assessed,Paid,Balance,LastPaymentDate\n2023-59928,"Morales, Rhea",1S,"9,200","9,200",0.00,2026-10-27\n'
+
+        manifest_data = {
+            "file": "tampered_upload.csv",
+            "source": "accounting",
+            "sha256": hashlib.sha256(original_bytes).hexdigest(),
+            "record_count": 1,
+            "nonce": "upload_nonce_tamper_002",
+        }
+        key = b"it312-starter-demo-key-change-me"
+        body = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        manifest_data["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
+
+        resp = self.client.post(
+            "/api/v1/hub/drop-folder/upload/",
+            data={
+                "data_file": SimpleUploadedFile("tampered_upload.csv", tampered_bytes, content_type="text/csv"),
+                "manifest_file": SimpleUploadedFile("tampered_upload.csv.manifest.json", json.dumps(manifest_data).encode("utf-8"), content_type="application/json"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("File altered after signing", str(resp.json()))
+
+    def test_35_drop_folder_upload_rbac_and_file_allowlist(self):
+        """Non-admins get 403; disallowed file extensions (.txt) get 400."""
+        self._auth_as(self.staff_user)
+        forbidden = self.client.post(
+            "/api/v1/hub/drop-folder/upload/",
+            data={
+                "data_file": SimpleUploadedFile("test.csv", b"a,b\n", content_type="text/csv"),
+                "manifest_file": SimpleUploadedFile("test.csv.manifest.json", b"{}", content_type="application/json"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+        self._auth_as(self.admin_user)
+        bad_ext = self.client.post(
+            "/api/v1/hub/drop-folder/upload/",
+            data={
+                "data_file": SimpleUploadedFile("malware.txt", b"hello", content_type="text/plain"),
+                "manifest_file": SimpleUploadedFile("test.json", b"{}", content_type="application/json"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(bad_ext.status_code, 400)

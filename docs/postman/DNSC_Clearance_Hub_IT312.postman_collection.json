@@ -109,6 +109,24 @@
           }
         },
         {
+          "name": "Upload Signed Export + Manifest (Cloud Admin UI) (R1 & R14)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "data_file", "type": "file", "src": "" },
+                { "key": "manifest_file", "type": "file", "src": "" }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/hub/drop-folder/upload/",
+              "host": ["{{base_url}}"],
+              "path": ["hub", "drop-folder", "upload", ""]
+            }
+          }
+        },
+        {
           "name": "List Import Reject Logs (R9)",
           "request": {
             "method": "GET",

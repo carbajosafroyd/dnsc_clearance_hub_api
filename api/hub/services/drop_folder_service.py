@@ -1,4 +1,5 @@
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from django.conf import settings
@@ -23,6 +24,68 @@ def stage_starter_kit_files(drop_dir: Path) -> list[str]:
             shutil.copy2(item, drop_dir / item.name)
             copied.append(item.name)
     return copied
+
+
+def ingest_single_drop_file(data_file: Path) -> tuple[bool, dict | str, dict | None]:
+    """
+    Verifies a single data file against <data_file>.manifest.json and dispatches
+    the matching XML/CSV importer.
+    Returns (success, result_dict_or_error_str, manifest_dict_or_none).
+    """
+    validator = ManifestValidator()
+    is_valid, manifest_or_error = validator.verify_file(str(data_file), record_if_valid=True)
+    if not is_valid:
+        return False, manifest_or_error, None
+
+    manifest = manifest_or_error
+    source = manifest.get("source", "").lower()
+
+    if source == "library" or data_file.suffix.lower() == ".xml":
+        results = LibraryXmlImporter(str(data_file)).process()
+    elif source == "accounting" or data_file.suffix.lower() == ".csv":
+        results = AccountingCsvImporter(str(data_file)).process()
+    else:
+        return False, f"Unknown source '{source}' for file {data_file.name}", manifest
+
+    return True, {
+        "file": data_file.name,
+        "source": source,
+        "valid_records": results["valid_records"],
+        "rejected_records": results["rejected_records"],
+    }, manifest
+
+
+def ingest_uploaded_drop_files(data_upload, manifest_upload) -> tuple[bool, dict | str]:
+    """
+    Cloud-friendly ingestion for Render / Admin UI uploads.
+    Saves uploaded data + manifest into a temporary directory, runs the exact same
+    HMAC verification and XML/CSV importer pipeline, and cleans up automatically.
+    """
+    safe_data_name = Path(data_upload.name).name
+    expected_manifest_name = f"{safe_data_name}.manifest.json"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        data_path = tmp / safe_data_name
+        manifest_path = tmp / expected_manifest_name
+
+        with open(data_path, "wb") as f:
+            for chunk in data_upload.chunks():
+                f.write(chunk)
+
+        with open(manifest_path, "wb") as f:
+            for chunk in manifest_upload.chunks():
+                f.write(chunk)
+
+        ok, result_or_err, manifest = ingest_single_drop_file(data_path)
+        if not ok:
+            return False, result_or_err
+
+        return True, {
+            **result_or_err,
+            "nonce": manifest.get("nonce") if manifest else None,
+            "sha256": manifest.get("sha256") if manifest else None,
+        }
 
 
 def run_drop_folder_pipeline(drop_dir: Path | None = None, archive_dir: Path | None = None, logs_dir: Path | None = None) -> dict:
@@ -67,39 +130,24 @@ def run_drop_folder_pipeline(drop_dir: Path | None = None, archive_dir: Path | N
             "logs": log_lines,
         }
 
-    validator = ManifestValidator()
-
     for data_file in data_files:
         manifest_file = drop_dir / f"{data_file.name}.manifest.json"
         write_log(f"Processing candidate file: {data_file.name}")
 
-        is_valid, manifest_or_error = validator.verify_file(str(data_file), record_if_valid=True)
-        if not is_valid:
-            write_log(f"SECURITY ALERT - {manifest_or_error}")
-            rejected_files.append({"file": data_file.name, "reason": manifest_or_error})
-            continue
-
-        manifest = manifest_or_error
-        source = manifest.get("source", "").lower()
-        write_log(
-            f"Manifest verified OK (Nonce: {manifest.get('nonce')[:8]}..., "
-            f"Source: {source}, Hash: {manifest.get('sha256')[:10]}...)"
-        )
-
         try:
-            if source == "library" or data_file.suffix.lower() == ".xml":
-                results = LibraryXmlImporter(str(data_file)).process()
-            elif source == "accounting" or data_file.suffix.lower() == ".csv":
-                results = AccountingCsvImporter(str(data_file)).process()
-            else:
-                msg = f"Unknown source '{source}' for file {data_file.name}"
-                write_log(f"WARNING: {msg}")
-                rejected_files.append({"file": data_file.name, "reason": msg})
+            ok, result_or_err, manifest = ingest_single_drop_file(data_file)
+            if not ok:
+                write_log(f"SECURITY ALERT - {result_or_err}")
+                rejected_files.append({"file": data_file.name, "reason": result_or_err})
                 continue
 
             write_log(
-                f"{source.capitalize()} import complete: "
-                f"{results['valid_records']} valid, {results['rejected_records']} rejected."
+                f"Manifest verified OK (Nonce: {manifest.get('nonce')[:8]}..., "
+                f"Source: {result_or_err['source']}, Hash: {manifest.get('sha256')[:10]}...)"
+            )
+            write_log(
+                f"{result_or_err['source'].capitalize()} import complete: "
+                f"{result_or_err['valid_records']} valid, {result_or_err['rejected_records']} rejected."
             )
 
             timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -112,11 +160,8 @@ def run_drop_folder_pipeline(drop_dir: Path | None = None, archive_dir: Path | N
 
             write_log(f"Successfully archived to {archived_data_name}")
             processed_files.append({
-                "file": data_file.name,
+                **result_or_err,
                 "archived_as": archived_data_name,
-                "source": source,
-                "valid_records": results["valid_records"],
-                "rejected_records": results["rejected_records"],
             })
 
         except Exception as e:

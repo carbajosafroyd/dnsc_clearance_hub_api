@@ -8,6 +8,7 @@ urlpatterns = [
     # External APIs & Automation (Admin)
     path("sync/registrar/", views.RegistrarSyncView.as_view(), name="hub-sync-registrar"),
     path("drop-folder/process/", views.DropFolderProcessView.as_view(), name="hub-drop-folder-process"),
+    path("drop-folder/upload/", views.DropFolderUploadView.as_view(), name="hub-drop-folder-upload"),
     path("deadline/", views.ClearanceDeadlineView.as_view(), name="hub-deadline"),
 
     # Clearance records, Sign-offs & Slips

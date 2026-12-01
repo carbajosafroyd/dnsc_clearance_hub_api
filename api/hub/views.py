@@ -5,6 +5,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -25,6 +26,7 @@ from api.hub.permissions import (
 from api.hub.security.masking import mask_student_id
 from api.hub.security.slip_signer import SlipSigner
 from api.hub.serializers import (
+    DropFolderUploadSerializer,
     HubAuditLogSerializer,
     HubClearanceItemSerializer,
     HubGenericPayloadSerializer,
@@ -33,7 +35,7 @@ from api.hub.serializers import (
     OfficeClearInputSerializer,
     OfficeHoldInputSerializer,
 )
-from api.hub.services.drop_folder_service import run_drop_folder_pipeline
+from api.hub.services.drop_folder_service import ingest_uploaded_drop_files, run_drop_folder_pipeline
 from api.hub.services.hub_clearance_service import build_hold_summary_data, update_office_clearance
 
 ALLOWED_CLEARANCE_STATUSES = {"pending", "in_progress", "completed", "rejected"}
@@ -107,6 +109,38 @@ class DropFolderProcessView(APIView):
             "processed_files": result["processed_files"],
             "rejected_files": result["rejected_files"],
             "log_file": result["log_file"],
+        }, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Hub - Integration & Automation"],
+    request=DropFolderUploadSerializer,
+    responses=HubGenericPayloadSerializer,
+)
+class DropFolderUploadView(APIView):
+    """
+    R1, R9, R14: Cloud-friendly Admin upload endpoint accepting multipart data_file (.csv|.xml)
+    and manifest_file (.manifest.json), verifying HMAC/SHA256/nonce before importing.
+    """
+    permission_classes = [IsHubAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+    serializer_class = DropFolderUploadSerializer
+
+    def post(self, request):
+        serializer = DropFolderUploadSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        ok, result_or_err = ingest_uploaded_drop_files(
+            serializer.validated_data["data_file"],
+            serializer.validated_data["manifest_file"],
+        )
+        if not ok:
+            return Response({"error": result_or_err}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            "status": "processed",
+            "result": result_or_err,
         }, status=status.HTTP_200_OK)
 
 
