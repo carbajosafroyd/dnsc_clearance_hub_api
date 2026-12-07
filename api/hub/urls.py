@@ -13,6 +13,8 @@ urlpatterns = [
 
     # Clearance records, Sign-offs & Slips
     path("students/", views.HubStudentListView.as_view(), name="hub-student-list"),
+    path("students/create/", views.ManualStudentCreateView.as_view(), name="hub-student-create"),
+    path("students/provision-accounts/", views.ProvisionStudentAccountsView.as_view(), name="hub-student-provision-accounts"),
     path("students/<str:student_id>/clearance/", views.HubStudentDetailView.as_view(), name="hub-student-detail"),
     path("students/<str:student_id>/slip/", views.StudentSlipView.as_view(), name="hub-student-slip"),
     path("clearance/<int:item_id>/hold/", views.OfficeHoldView.as_view(), name="hub-office-hold"),

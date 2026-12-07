@@ -32,10 +32,13 @@ from api.hub.serializers import (
     HubGenericPayloadSerializer,
     HubStudentClearanceSerializer,
     ImportRejectLogSerializer,
+    ManualStudentCreateSerializer,
     OfficeClearInputSerializer,
     OfficeHoldInputSerializer,
+    ProvisionStudentAccountsSerializer,
 )
 from api.hub.services.drop_folder_service import ingest_uploaded_drop_files, run_drop_folder_pipeline
+from api.hub.services.student_account_service import create_manual_student_with_account, provision_all_student_accounts
 from api.hub.services.hub_clearance_service import build_hold_summary_data, update_office_clearance
 
 ALLOWED_CLEARANCE_STATUSES = {"pending", "in_progress", "completed", "rejected"}
@@ -216,6 +219,70 @@ class HubStudentListView(APIView):
             "count": queryset.count(),
             "results": serializer.data,
         })
+
+
+@extend_schema(
+    tags=["Hub - Integration & Automation"],
+    request=ManualStudentCreateSerializer,
+    responses=HubStudentClearanceSerializer,
+)
+class ManualStudentCreateView(APIView):
+    """
+    R7, R11, R12, R16: Admin-only endpoint to add a Student + linked User account
+    and initialize their clearance checklist outside Registrar sync.
+    """
+    permission_classes = [IsHubAdmin]
+    serializer_class = ManualStudentCreateSerializer
+
+    def post(self, request):
+        serializer = ManualStudentCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        student, user, clearance = create_manual_student_with_account(
+            serializer.validated_data,
+            actor_user=request.user,
+        )
+        return Response(
+            {
+                "message": f"Created student {student.s_studentID} with login account '{user.username}'.",
+                "username": user.username,
+                "email": user.email,
+                "clearance": HubStudentClearanceSerializer(clearance).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+@extend_schema(
+    tags=["Hub - Integration & Automation"],
+    request=ProvisionStudentAccountsSerializer,
+    responses=HubGenericPayloadSerializer,
+)
+class ProvisionStudentAccountsView(APIView):
+    """
+    R12: Admin-only endpoint to provision login accounts for all synced students
+    that do not yet have a linked User account.
+    """
+    permission_classes = [IsHubAdmin]
+    serializer_class = ProvisionStudentAccountsSerializer
+
+    def post(self, request):
+        serializer = ProvisionStudentAccountsSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        result = provision_all_student_accounts(password=serializer.validated_data.get("password"))
+        return Response(
+            {
+                "message": (
+                    f"Provisioned {result['created_count']} student login accounts "
+                    f"({result['already_linked_count']} already linked)."
+                ),
+                "data": result,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(tags=["Hub - Clearances & Staff"], responses=HubStudentClearanceSerializer)

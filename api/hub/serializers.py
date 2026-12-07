@@ -1,8 +1,10 @@
+import re
 from decimal import Decimal
 from rest_framework import serializers
 from api.audits.models import AuditLog
 from api.clearance.models import StudentClearance, StudentClearanceItem
 from api.hub.models import ImportRejectLog, ProcessedManifest
+from api.students.models import Student
 
 
 class HubClearanceItemSerializer(serializers.ModelSerializer):
@@ -120,3 +122,38 @@ class HubAuditLogSerializer(serializers.ModelSerializer):
             "new_values",
             "created_at",
         ]
+
+
+class ManualStudentCreateSerializer(serializers.Serializer):
+    """R11, R12: Allow-list input validation for creating a student + User outside Registrar sync."""
+    student_id = serializers.RegexField(
+        regex=r"^\d{4}-\d{5}$",
+        max_length=10,
+        error_messages={"invalid": "student_id must follow YYYY-NNNNN format (e.g. 2026-12345)."},
+    )
+    first_name = serializers.CharField(max_length=100, trim_whitespace=True)
+    last_name = serializers.CharField(max_length=100, trim_whitespace=True)
+    middle_initial = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    program_code = serializers.RegexField(
+        regex=r"^[A-Za-z0-9-]{2,20}$",
+        max_length=20,
+        error_messages={"invalid": "program_code must be 2-20 alphanumeric/hyphen characters."},
+    )
+    program_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    year_level = serializers.IntegerField(min_value=1, max_value=6, default=1)
+    status = serializers.ChoiceField(
+        choices=Student.StudentStatus.choices,
+        default=Student.StudentStatus.ENROLLED,
+    )
+    email = serializers.EmailField(required=False, allow_blank=True)
+    password = serializers.CharField(min_length=8, max_length=128, write_only=True)
+
+    def validate_student_id(self, value):
+        if Student.objects.filter(s_studentID=value).exists():
+            raise serializers.ValidationError(f"Student {value} already exists.")
+        return value
+
+
+class ProvisionStudentAccountsSerializer(serializers.Serializer):
+    """R11, R12: Allow-list input validation for batch-provisioning student login accounts."""
+    password = serializers.CharField(min_length=8, max_length=128, required=False, write_only=True)

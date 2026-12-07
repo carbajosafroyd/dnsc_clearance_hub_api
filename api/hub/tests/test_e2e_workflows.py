@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import os
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -123,7 +124,7 @@ class HubRoleE2EWorkflowTests(TestCase):
             "record_count": record_count,
             "nonce": nonce,
         }
-        key = b"it312-starter-demo-key-change-me"
+        key = (os.getenv("HMAC_SECRET_KEY") or "it312-starter-demo-key-change-me").encode("utf-8")
         body = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
         manifest["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
         Path(f"{data_path}.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

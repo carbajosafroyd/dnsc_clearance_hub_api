@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import os
 import tempfile
 from decimal import Decimal
 from pathlib import Path
@@ -696,7 +697,7 @@ class HubMasterTestSuite(TestCase):
                 "record_count": 1,
                 "nonce": "pipeline_nonce_test_001",
             }
-            key = b"it312-starter-demo-key-change-me"
+            key = (os.getenv("HMAC_SECRET_KEY") or "it312-starter-demo-key-change-me").encode("utf-8")
             body = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
             manifest_data["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
             (drop_dir / f"{csv_path.name}.manifest.json").write_text(json.dumps(manifest_data), encoding="utf-8")
@@ -722,7 +723,7 @@ class HubMasterTestSuite(TestCase):
             "record_count": 1,
             "nonce": "upload_nonce_valid_001",
         }
-        key = b"it312-starter-demo-key-change-me"
+        key = (os.getenv("HMAC_SECRET_KEY") or "it312-starter-demo-key-change-me").encode("utf-8")
         body = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
         manifest_data["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
         manifest_bytes = json.dumps(manifest_data).encode("utf-8")
@@ -764,7 +765,7 @@ class HubMasterTestSuite(TestCase):
             "record_count": 1,
             "nonce": "upload_nonce_tamper_002",
         }
-        key = b"it312-starter-demo-key-change-me"
+        key = (os.getenv("HMAC_SECRET_KEY") or "it312-starter-demo-key-change-me").encode("utf-8")
         body = json.dumps(manifest_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
         manifest_data["signature"] = hmac.new(key, body, hashlib.sha256).hexdigest()
 

@@ -7,6 +7,7 @@ from api.students.models import Student
 from api.programs.models import Program
 from api.institutes.models import Institute
 from api.hub.services.hub_clearance_service import ensure_student_clearance
+from api.hub.services.student_account_service import ensure_student_user_account, get_or_create_default_institute
 
 logger = logging.getLogger(__name__)
 
@@ -90,15 +91,8 @@ class RegistrarApiClient:
         """
         raw_students = self.fetch_all_students(page_size=20)
         synced_count = 0
-        from api.schools.models import School
-        school, _ = School.objects.get_or_create(
-            school_name="Davao del Norte State College",
-            defaults={"short_name": "DNSC", "location": "Panabo City"}
-        )
-        institute, _ = Institute.objects.get_or_create(
-            institute_name="Institute of Computing",
-            defaults={"acronym": "IC", "school": school}
-        )
+        provisioned_count = 0
+        _, institute = get_or_create_default_institute()
 
         for data in raw_students:
             s_id = data["student_id"]
@@ -132,11 +126,15 @@ class RegistrarApiClient:
                 }
             )
 
-            # Instantiate clearance record for this student
+            # Instantiate clearance record and ensure login account for this student
+            _, account_created, _ = ensure_student_user_account(student)
+            if account_created:
+                provisioned_count += 1
             ensure_student_clearance(student)
             synced_count += 1
 
         return {
             "total_fetched": len(raw_students),
             "synced_count": synced_count,
+            "provisioned_accounts": provisioned_count,
         }
